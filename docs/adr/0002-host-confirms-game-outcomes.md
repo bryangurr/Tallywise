@@ -1,0 +1,3 @@
+# Host confirms game outcomes
+
+The primary tracker and win rule produce a calculated result, but the game stays active until the host confirms its end. In a target game without rounds, the host may choose the highest current primary-tracker score instead of the first to reach the target; when that highest score is tied, the host may confirm co-winners or the first to reach that score. Otherwise, changing a named winner requires a score correction. An abandoned game may be confirmed with no winner. The host may reopen a confirmed game, correct it, and confirm a new result, retaining the earlier confirmation in the game's history. This keeps named results accountable to recorded scores without a custom rules language.

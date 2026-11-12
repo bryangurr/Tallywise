@@ -1,0 +1,3 @@
+# One active editing device per game
+
+A shared game has one active host device at a time, even when the host's account is signed in on multiple devices. An account-synced local game likewise has one active editing device. The host or owner may switch devices or force a takeover if the previous device is unavailable, with a warning that unsynced score changes on that device may be missing. If the old device returns, its queued changes do not sync automatically and remain available for review. This avoids conflicting offline scoring, round changes, and administrative actions while preserving account-based recovery.
