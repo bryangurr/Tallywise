@@ -1,0 +1,34 @@
+project_id = "tallywise"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 17
+
+[studio]
+enabled = true
+port = 54323
+
+[auth]
+enabled = true
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["tallywise://auth"]
+enable_signup = true
+enable_anonymous_sign_ins = true
+
+[auth.email]
+enable_signup = true
+double_confirm_changes = true
+enable_confirmations = true
+
+[functions.game-api]
+verify_jwt = false
+# The function validates every bearer token with Auth.getUser before dispatch.
+entrypoint = "./functions/game-api/index.ts"
+import_map = "./functions/deno.json"

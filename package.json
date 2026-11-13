@@ -1,0 +1,43 @@
+{
+  "name": "tallywise",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "start": "npm run start -w @tallywise/mobile",
+    "ios": "npm run ios -w @tallywise/mobile",
+    "android": "npm run android -w @tallywise/mobile",
+    "join": "vite apps/join --host 0.0.0.0",
+    "build:join": "vite build apps/join",
+    "typecheck": "tsc --noEmit && tsc -p apps/mobile/tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:backend": "node --env-file=.env scripts/test-backend.mjs",
+    "check": "npm run typecheck && npm test && npm run build:join",
+    "check:backend": "deno check --config supabase/functions/deno.json supabase/functions/game-api/index.ts",
+    "bundle:mobile": "npm exec -w @tallywise/mobile -- expo export --platform ios --platform android --output-dir ../../artifacts/mobile",
+    "format:check": "prettier --check 'apps/**/*.{ts,tsx,js,html,css,json}' 'packages/**/*.{ts,json}' scripts vitest.config.ts tsconfig.json package.json"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.16",
+    "@types/node": "^22.15.0",
+    "@types/react": "~19.2.0",
+    "deno": "^2.9.6",
+    "minimatch": "^11.0.8",
+    "prettier": "^3.10.1",
+    "typescript": "~5.9.2",
+    "vite": "^6.4.1",
+    "vitest": "^4.1.12"
+  },
+  "engines": {
+    "node": "^22.13.0 || >=24.3.0"
+  },
+  "overrides": {
+    "@expo/fingerprint": {
+      "minimatch": "^11.0.1"
+    }
+  }
+}

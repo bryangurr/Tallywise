@@ -1,0 +1,235 @@
+import { useState, type ReactNode } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type TextInputProps,
+  type ViewStyle,
+} from 'react-native';
+
+export const colors = {
+  ink: '#203C35',
+  muted: '#6D7A72',
+  paper: '#F4F1E9',
+  white: '#FFFEFA',
+  line: '#DDDCD1',
+  accent: '#E9A370',
+  green: '#DDE9DF',
+  red: '#AA4539',
+};
+export const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: colors.paper },
+  content: { padding: 22, gap: 18, paddingBottom: 40 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+  between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  title: { fontSize: 36, fontWeight: '700', letterSpacing: -1.5, color: colors.ink },
+  heading: { fontSize: 22, fontWeight: '700', letterSpacing: -0.5, color: colors.ink },
+  body: { fontSize: 16, color: colors.ink, lineHeight: 23 },
+  muted: { fontSize: 14, color: colors.muted, lineHeight: 21 },
+  label: {
+    fontSize: 12,
+    letterSpacing: 1.4,
+    fontWeight: '700',
+    color: colors.muted,
+    textTransform: 'uppercase',
+  },
+  card: {
+    backgroundColor: colors.white,
+    borderRadius: 20,
+    padding: 20,
+    gap: 12,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 12,
+    padding: 14,
+    fontSize: 16,
+    color: colors.ink,
+    backgroundColor: colors.white,
+    minHeight: 50,
+  },
+  pill: {
+    borderRadius: 100,
+    backgroundColor: colors.green,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  error: { color: colors.red, fontSize: 14, lineHeight: 21 },
+  divider: { height: 1, backgroundColor: colors.line },
+});
+export function Card({ children, style }: { children: ReactNode; style?: ViewStyle }) {
+  return <View style={[styles.card, style]}>{children}</View>;
+}
+export function Button({
+  title,
+  onPress,
+  secondary = false,
+  disabled = false,
+  danger = false,
+  small = false,
+}: {
+  title: string;
+  onPress: () => void | Promise<unknown>;
+  secondary?: boolean;
+  disabled?: boolean;
+  danger?: boolean;
+  small?: boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      disabled={disabled || busy}
+      onPress={async () => {
+        setBusy(true);
+        try {
+          await onPress();
+        } finally {
+          setBusy(false);
+        }
+      }}
+      style={({ pressed }) => ({
+        minHeight: small ? 40 : 52,
+        paddingHorizontal: small ? 14 : 20,
+        paddingVertical: 12,
+        borderRadius: 14,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: secondary ? colors.green : danger ? colors.red : colors.ink,
+        opacity: disabled || busy ? 0.45 : pressed ? 0.8 : 1,
+      })}
+    >
+      {busy ? (
+        <ActivityIndicator color={secondary ? colors.ink : colors.white} />
+      ) : (
+        <Text
+          style={{
+            color: secondary ? colors.ink : colors.white,
+            fontSize: small ? 13 : 16,
+            fontWeight: '600',
+          }}
+        >
+          {title}
+        </Text>
+      )}
+    </Pressable>
+  );
+}
+export function Field({ label, ...props }: TextInputProps & { label: string }) {
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={styles.label}>{label}</Text>
+      <TextInput
+        accessibilityLabel={label}
+        placeholderTextColor={colors.muted}
+        {...props}
+        style={[styles.input, props.style]}
+      />
+    </View>
+  );
+}
+export function Choices<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <View style={{ gap: 10 }}>
+      <Text style={styles.label}>{label}</Text>
+      <View style={styles.row}>
+        {options.map((option) => (
+          <Pressable
+            key={option.value}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: value === option.value }}
+            onPress={() => onChange(option.value)}
+            style={{
+              paddingHorizontal: 14,
+              paddingVertical: 10,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: value === option.value ? colors.ink : colors.line,
+              backgroundColor: value === option.value ? colors.ink : colors.white,
+            }}
+          >
+            <Text
+              style={{
+                color: value === option.value ? colors.white : colors.ink,
+                fontWeight: '500',
+              }}
+            >
+              {option.label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+export function Toggle({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value }}
+      onPress={() => onChange(!value)}
+      style={styles.between}
+    >
+      <Text style={[styles.body, { flex: 1 }]}>{label}</Text>
+      <View
+        style={{
+          width: 44,
+          borderRadius: 20,
+          padding: 4,
+          backgroundColor: value ? colors.ink : colors.line,
+        }}
+      >
+        <View
+          style={{
+            width: 18,
+            height: 18,
+            borderRadius: 10,
+            backgroundColor: colors.white,
+            alignSelf: value ? 'flex-end' : 'flex-start',
+          }}
+        />
+      </View>
+    </Pressable>
+  );
+}
+export function ErrorText({ error }: { error: string | null }) {
+  return error ? (
+    <Text accessibilityRole="alert" style={styles.error}>
+      {error}
+    </Text>
+  ) : null;
+}
+export const message = (error: unknown) =>
+  error instanceof Error ? error.message : 'Something went wrong. Please try again.';
+export function integerInput(value: string): number {
+  if (!/^-?\d+$/.test(value.trim()))
+    throw new Error('Enter a whole number. Negative numbers are welcome.');
+  const number = Number(value);
+  if (!Number.isSafeInteger(number)) throw new Error('That number is too large.');
+  return number;
+}

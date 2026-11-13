@@ -1,0 +1,355 @@
+import {
+  applyOperation,
+  createGame,
+  ensure,
+  GameError,
+  operationSchema,
+  type Actor,
+  type Command,
+  type Game,
+  type Operation,
+  type ReconciliationPlan,
+  type Resolution,
+  type Setup,
+} from '@tallywise/domain';
+import type { Store } from './storage.ts';
+
+export interface SavedGame {
+  game: Game;
+  base: Game;
+  setup: Setup;
+  queue: Operation[];
+  reviewQueue?: Operation[];
+  cloud?: boolean;
+  ownerId: string;
+  syncError: string | null;
+}
+export interface Preset {
+  id: string;
+  name: string;
+  setup: Setup;
+  ownerId: string;
+  updatedAt: string;
+  cloud: boolean;
+}
+export interface Transport {
+  publish(record: SavedGame, actor: Actor, share?: boolean): Promise<Game>;
+  fetch(gameId: string): Promise<Game>;
+  mutate(gameId: string, operation: Operation, actor: Actor): Promise<Game>;
+  sync(record: SavedGame, actor: Actor): Promise<{ game: Game; plan: ReconciliationPlan | null }>;
+  resolve(gameId: string, decisions: Record<string, Resolution>, actor: Actor): Promise<Game>;
+  join(
+    code: string,
+    name: string,
+    role: 'player' | 'spectator',
+    actor: Actor,
+  ): Promise<{ game: Game | null; gameId: string }>;
+}
+export class GameSessions {
+  private listeners = new Set<() => void>();
+  private pending: Promise<unknown> = Promise.resolve();
+  constructor(
+    private store: Store,
+    public actor: Actor,
+    private transport?: Transport,
+  ) {}
+  subscribe(listener: () => void) {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+  private notify() {
+    for (const listener of this.listeners) listener();
+  }
+  private serial<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.pending.then(task, task);
+    this.pending = next.catch(() => {});
+    return next;
+  }
+  async list() {
+    return (await this.store.list<SavedGame>('game:')).filter(
+      (record) => record.ownerId === this.actor.identityId,
+    );
+  }
+  async resume(id: string) {
+    const record = await this.store.get<SavedGame>('game:' + id);
+    ensure(
+      record && record.ownerId === this.actor.identityId,
+      'not_found',
+      'This game is not saved on this device.',
+    );
+    return record;
+  }
+  create(setup: Setup) {
+    return this.serial(async () => {
+      const game = createGame(setup, this.actor);
+      await this.save({
+        game,
+        base: game,
+        setup: structuredClone(setup),
+        queue: [],
+        ownerId: this.actor.identityId,
+        syncError: null,
+      });
+      return game;
+    });
+  }
+  dispatch(gameId: string, command: Command, options: { id?: string; offline?: boolean } = {}) {
+    return this.serial(async () => {
+      const record = await this.resume(gameId);
+      const actor = { ...this.actor, epoch: record.game.editor.epoch };
+      const operation = operationSchema.parse({
+        id: options.id ?? crypto.randomUUID(),
+        at: new Date().toISOString(),
+        command,
+        offline: options.offline ?? false,
+      });
+      if (record.game.appliedOperationIds.includes(operation.id)) return record.game;
+      if (command.type === 'takeover') {
+        ensure(this.transport && !options.offline, 'offline', 'Connect before taking over a game.');
+        const game = await this.transport.mutate(gameId, operation, actor);
+        await this.save({
+          ...record,
+          game,
+          base: game,
+          queue: [],
+          reviewQueue: [...(record.reviewQueue ?? []), ...record.queue],
+        });
+        return game;
+      }
+      if (record.game.shared && record.game.hostId !== actor.identityId) {
+        ensure(this.transport, 'offline', 'Connect to submit a player score.');
+        const game = await this.transport.mutate(gameId, operation, actor);
+        await this.save({ ...record, game, base: game });
+        return game;
+      }
+      const game = applyOperation(record.game, actor, operation);
+      // One record transaction commits the visible state and its durable outbox together.
+      await this.save({ ...record, game, queue: [...record.queue, operation] });
+      return game;
+    });
+  }
+  publish(gameId: string) {
+    return this.serial(async () => {
+      ensure(this.transport, 'unconfigured', 'Configure Supabase to share games.');
+      let record = await this.resume(gameId);
+      if (record.cloud && record.queue.length) {
+        const synced = await this.transport.sync(record, {
+          ...this.actor,
+          epoch: record.game.editor.epoch,
+        });
+        if (synced.plan) {
+          await this.save({ ...record, game: { ...record.game, reconciling: true } });
+          throw new Error('Resolve offline changes before sharing this game.');
+        }
+        record = { ...record, game: synced.game, base: synced.game, queue: [] };
+        await this.save(record);
+      }
+      const game = await this.transport.publish(record, this.actor);
+      await this.save({ ...record, game, base: game, queue: [], cloud: true, syncError: null });
+      return game;
+    });
+  }
+  sync(gameId: string) {
+    return this.serial(async () => {
+      ensure(this.transport, 'unconfigured', 'Configure Supabase to sync games.');
+      const record = await this.resume(gameId);
+      if (!record.game.shared && !record.cloud) return null;
+      try {
+        if (record.game.hostId !== this.actor.identityId || !record.queue.length) {
+          const game = await this.transport.fetch(gameId);
+          await this.save({ ...record, game, base: game, syncError: null });
+          return null;
+        }
+        const result = await this.transport.sync(record, {
+          ...this.actor,
+          epoch: record.game.editor.epoch,
+        });
+        if (result.plan) {
+          await this.save({ ...record, game: { ...record.game, reconciling: true } });
+          return result.plan;
+        }
+        await this.save({
+          ...record,
+          game: result.game,
+          base: result.game,
+          queue: [],
+          syncError: null,
+        });
+        return null;
+      } catch (error) {
+        if (error instanceof GameError && error.code === 'editor_changed') {
+          const game = await this.transport.fetch(gameId);
+          await this.save({
+            ...record,
+            game,
+            base: game,
+            queue: [],
+            reviewQueue: [...(record.reviewQueue ?? []), ...record.queue],
+            syncError: error.message,
+          });
+          throw error;
+        }
+        await this.save({
+          ...record,
+          syncError: error instanceof Error ? error.message : 'Sync failed',
+        });
+        throw error;
+      }
+    });
+  }
+  resolve(gameId: string, decisions: Record<string, Resolution>) {
+    return this.serial(async () => {
+      ensure(this.transport, 'unconfigured', 'Configure Supabase to sync games.');
+      const record = await this.resume(gameId);
+      const game = await this.transport.resolve(gameId, decisions, {
+        ...this.actor,
+        epoch: record.game.editor.epoch,
+      });
+      await this.save({ ...record, game, base: game, queue: [], syncError: null });
+      return game;
+    });
+  }
+  async join(code: string, name: string, role: 'player' | 'spectator') {
+    ensure(this.transport, 'unconfigured', 'Configure Supabase to join games.');
+    const result = await this.transport.join(code.trim().toUpperCase(), name, role, this.actor);
+    if (result.game) await this.cacheRemote(result.game);
+    return result;
+  }
+  async cacheRemote(game: Game) {
+    await this.save({
+      game,
+      base: game,
+      queue: [],
+      cloud: true,
+      setup: { name: game.name },
+      ownerId: this.actor.identityId,
+      syncError: null,
+    });
+  }
+  backup(gameId: string) {
+    return this.serial(async () => {
+      ensure(this.transport, 'unconfigured', 'Configure Supabase to back up games.');
+      const record = await this.resume(gameId);
+      if (record.cloud) return;
+      const game = await this.transport.publish(record, this.actor, false);
+      await this.save({ ...record, game, base: game, queue: [], cloud: true });
+    });
+  }
+  async presets() {
+    return (await this.store.list<Preset>('preset:')).filter(
+      (preset) => preset.ownerId === this.actor.identityId,
+    );
+  }
+  savePreset(name: string, setup: Setup, id: string = crypto.randomUUID()) {
+    return this.serial(async () => {
+      createGame(setup, this.actor, 'preset-validation');
+      const preset: Preset = {
+        id,
+        name: name.trim(),
+        setup: structuredClone(setup),
+        ownerId: this.actor.identityId,
+        updatedAt: new Date().toISOString(),
+        cloud: false,
+      };
+      ensure(preset.name, 'invalid_name', 'Give this preset a name.');
+      await this.store.set([{ key: 'preset:' + id, value: preset }]);
+      this.notify();
+      return preset;
+    });
+  }
+  cachePreset(preset: Preset) {
+    return this.serial(async () => {
+      ensure(
+        preset.ownerId === this.actor.identityId,
+        'forbidden',
+        'This preset belongs to another account.',
+      );
+      const current = await this.store.get<Preset>('preset:' + preset.id);
+      if (current && !current.cloud && Date.parse(current.updatedAt) > Date.parse(preset.updatedAt))
+        return;
+      await this.store.set([{ key: 'preset:' + preset.id, value: { ...preset, cloud: true } }]);
+      this.notify();
+    });
+  }
+  migrateIdentity(identityId: string) {
+    return this.serial(async () => {
+      if (identityId === this.actor.identityId) return;
+      // Union records by stable ID; never replace the destination account's existing items.
+      const games = await this.list();
+      const presets = await this.presets();
+      const previous = this.actor.identityId;
+      const entries = games.map((record) => {
+        const migrate = (state: Game) => {
+          const game = structuredClone(state);
+          if (game.hostId === previous) game.hostId = identityId;
+          for (const member of game.members)
+            if (member.identityId === previous) member.identityId = identityId;
+          for (const score of game.scores)
+            if (score.actorId === previous) score.actorId = identityId;
+          for (const request of game.requests)
+            if (request.identityId === previous) request.identityId = identityId;
+          for (const event of game.events)
+            if (event.actorId === previous) event.actorId = identityId;
+          return game;
+        };
+        return {
+          key: 'game:' + record.game.id,
+          value: {
+            ...record,
+            ownerId: identityId,
+            game: migrate(record.game),
+            base: migrate(record.base),
+            queue: record.queue.map((operation) =>
+              remapOperationIdentity(operation, previous, identityId),
+            ),
+            reviewQueue: record.reviewQueue?.map((operation) =>
+              remapOperationIdentity(operation, previous, identityId),
+            ),
+          },
+        };
+      });
+      await this.store.set([
+        ...entries,
+        ...presets.map((preset) => ({
+          key: 'preset:' + preset.id,
+          value: { ...preset, ownerId: identityId },
+        })),
+        { key: 'identity', value: identityId },
+      ]);
+      this.actor = { ...this.actor, identityId };
+      this.notify();
+    });
+  }
+  private async save(record: SavedGame) {
+    await this.store.set([{ key: 'game:' + record.game.id, value: record }]);
+    this.notify();
+  }
+}
+
+function remapOperationIdentity(
+  operation: Operation,
+  previous: string,
+  identityId: string,
+): Operation {
+  return operation.command.type === 'assign_member' && operation.command.identityId === previous
+    ? { ...operation, command: { ...operation.command, identityId } }
+    : operation;
+}
+
+export function setupFromGame(game: Game): Setup {
+  return {
+    name: game.name,
+    players: game.players.map((player) => player.name),
+    teams: game.teams.map((team) => team.name),
+    trackers: game.trackers.map((tracker) => ({
+      name: tracker.name,
+      startingValue: tracker.startingValue,
+    })),
+    settings: { ...game.settings },
+    primaryTrackerIndex: game.trackers.findIndex(
+      (tracker) => tracker.id === game.settings.primaryTrackerId,
+    ),
+  };
+}

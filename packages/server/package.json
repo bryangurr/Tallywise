@@ -1,0 +1,11 @@
+{
+  "name": "@tallywise/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@tallywise/domain": "*",
+    "@supabase/supabase-js": "^2.89.0"
+  }
+}

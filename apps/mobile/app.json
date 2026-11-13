@@ -1,0 +1,27 @@
+{
+  "expo": {
+    "name": "Tallywise",
+    "slug": "tallywise",
+    "scheme": "tallywise",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": { "supportsTablet": true, "bundleIdentifier": "app.tallywise.mobile" },
+    "android": {
+      "package": "app.tallywise.mobile",
+      "adaptiveIcon": { "backgroundColor": "#F4F1E9" },
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "data": [{ "scheme": "tallywise" }],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
+    },
+    "plugins": [
+      "expo-sqlite",
+      "expo-secure-store",
+      ["expo-camera", { "cameraPermission": "Scan a Tallywise game invitation." }]
+    ]
+  }
+}

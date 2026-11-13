@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#203c35" />
+    <meta
+      name="description"
+      content="There’s a place for you at the table. Join your friends on Tallywise."
+    />
+    <title>Join the table · Tallywise</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header>
+      <a href="/" class="brand">tallywise <span>✳</span></a
+      ><span class="eyebrow">Made for game night</span>
+    </header>
+    <main>
+      <div class="mark" aria-hidden="true">✳</div>
+      <p class="eyebrow">There’s a place for you</p>
+      <h1>Good company.<br />Great games.</h1>
+      <p class="intro">
+        Your table is waiting. Open Tallywise to join the game, or install the app and bring this
+        code with you.
+      </p>
+      <section class="card" aria-label="Game invitation">
+        <p class="eyebrow">Your game code</p>
+        <p id="code" class="code">— — —</p>
+        <button id="copy" hidden>Copy game code</button
+        ><a id="open" class="button" hidden>Open in Tallywise ↗</a>
+        <p id="notice" role="status">Open a game invitation from your host to get started.</p>
+      </section>
+      <div id="stores" class="stores">
+        <a id="ios" hidden>Download for iPhone ↗</a
+        ><a id="android" hidden>Download for Android ↗</a>
+      </div>
+      <p class="footnote">
+        No account needed to join. A little friendly competition, with every point in its place.
+      </p>
+    </main>
+    <footer>Less counting. More playing.</footer>
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>

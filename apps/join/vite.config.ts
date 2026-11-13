@@ -1,0 +1,52 @@
+import { fileURLToPath } from 'node:url';
+import { defineConfig, loadEnv } from 'vite';
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'VITE_');
+  return {
+    plugins: [
+      {
+        name: 'tallywise-app-associations',
+        generateBundle() {
+          if (env.VITE_IOS_TEAM_ID) {
+            if (!/^[A-Z0-9]{10}$/.test(env.VITE_IOS_TEAM_ID))
+              throw new Error('VITE_IOS_TEAM_ID must be the real 10-character Apple team ID.');
+            this.emitFile({
+              type: 'asset',
+              fileName: '.well-known/apple-app-site-association',
+              source: JSON.stringify({
+                applinks: {
+                  apps: [],
+                  details: [
+                    { appID: `${env.VITE_IOS_TEAM_ID}.app.tallywise.mobile`, paths: ['/*'] },
+                  ],
+                },
+              }),
+            });
+          }
+          if (env.VITE_ANDROID_SHA256_CERT_FINGERPRINT) {
+            const fingerprint = env.VITE_ANDROID_SHA256_CERT_FINGERPRINT.toUpperCase();
+            if (!/^([A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(fingerprint))
+              throw new Error(
+                'VITE_ANDROID_SHA256_CERT_FINGERPRINT must be the real SHA-256 signing fingerprint.',
+              );
+            this.emitFile({
+              type: 'asset',
+              fileName: '.well-known/assetlinks.json',
+              source: JSON.stringify([
+                {
+                  relation: ['delegate_permission/common.handle_all_urls'],
+                  target: {
+                    namespace: 'android_app',
+                    package_name: 'app.tallywise.mobile',
+                    sha256_cert_fingerprints: [fingerprint],
+                  },
+                },
+              ]),
+            });
+          }
+        },
+      },
+    ],
+  };
+});
