@@ -12,3 +12,4 @@ supabase/.branches/
 apps/mobile/ios/
 apps/mobile/android/
 artifacts/
+.DS_Store
