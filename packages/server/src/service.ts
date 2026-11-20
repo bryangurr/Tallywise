@@ -28,6 +28,8 @@ export class GameServer {
     return game;
   }
   async publish(gameId: string, setup: unknown, operations: unknown[], actor: Actor, share = true) {
+    if (share || operations.some((operation) => isShareOperation(operation)))
+      this.requireSignedInHost(actor);
     const existing = await this.repository.load(gameId);
     if (existing) {
       ensure(
@@ -65,6 +67,7 @@ export class GameServer {
   }
   async mutate(gameId: string, operation: unknown, actor: Actor) {
     const parsed = operationSchema.parse(operation);
+    if (parsed.command.type === 'share') this.requireSignedInHost(actor);
     // Client clocks cannot backdate an online player score to win a target race.
     return this.update(gameId, (game) => {
       ensure(
@@ -107,6 +110,8 @@ export class GameServer {
     operations: Operation[],
     actor: Actor,
   ): Promise<{ game: Game; plan: ReconciliationPlan | null }> {
+    if (operations.some((operation) => operation.command.type === 'share'))
+      this.requireSignedInHost(actor);
     for (let attempt = 0; attempt < 5; attempt++) {
       const server = await this.load(gameId);
       this.requireEditor(server, actor);
@@ -165,6 +170,9 @@ export class GameServer {
       'Another device is editing. This device’s queued changes remain available for review.',
     );
   }
+  private requireSignedInHost(actor: Actor) {
+    ensure(!actor.isAnonymous, 'forbidden', 'Sign in to host a shared game.');
+  }
   private async load(id: string) {
     const game = await this.repository.load(id);
     ensure(game, 'not_found', 'Game not found.');
@@ -186,4 +194,12 @@ export class GameServer {
       (value) => alphabet[value % alphabet.length],
     ).join('');
   }
+}
+
+function isShareOperation(operation: unknown) {
+  if (!operation || typeof operation !== 'object' || !('command' in operation)) return false;
+  const command = operation.command;
+  return Boolean(
+    command && typeof command === 'object' && 'type' in command && command.type === 'share',
+  );
 }

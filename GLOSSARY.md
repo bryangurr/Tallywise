@@ -74,8 +74,8 @@ The sole administrator of a game, with authority to score for any player or team
 _Avoid_: moderator
 
 **Guest**:
-A person who uses Tallywise without an account and can host or join a game.
-_Avoid_: anonymous viewer
+A person who uses Tallywise without an account and can play a local game or join a shared game.
+_Avoid_: anonymous host
 
 **Account**:
 A person's signed-in identity that carries their presets and saved games across devices.

@@ -36,6 +36,7 @@ export interface Actor {
   identityId: string;
   deviceId: string;
   epoch: number;
+  isAnonymous?: boolean;
 }
 export interface Player {
   id: string;
