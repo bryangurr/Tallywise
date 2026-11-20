@@ -1,5 +1,15 @@
-import { useEffect, useState } from 'react';
-import { Alert, Modal, ScrollView, Share, Text, View } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import {
+  ActionSheetIOS,
+  Alert,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Share,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import QRCode from 'react-native-qrcode-svg';
 import {
@@ -45,6 +55,15 @@ export function GameScreen({
 }) {
   const [record, setRecord] = useState<SavedGame | null>(null);
   const [tab, setTab] = useState('scores');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'people' | 'rules' | 'adjustments'>('people');
+  const [podiumOpen, setPodiumOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [reviewScore, setReviewScore] = useState<string | null>(null);
+  const [scoreDetail, setScoreDetail] = useState<Score | null>(null);
+  const [finishOpen, setFinishOpen] = useState(false);
+  const [joinBanner, setJoinBanner] = useState<string | null>(null);
+  const seenEventIds = useRef<Set<string> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{
     subjectId: string;
@@ -117,6 +136,37 @@ export function GameScreen({
       unsubscribe();
     };
   }, [gameId, record?.game.shared, record?.cloud, runtime, online]);
+  useEffect(() => {
+    if (!record) return;
+    const game = record.game;
+    const events = game.events.filter((event) => event.type === 'join');
+    const seen = seenEventIds.current;
+    if (seen) {
+      const joined = events.find(
+        (event) => !seen.has(event.id) && event.actorId !== runtime.sessions.actor.identityId,
+      );
+      if (
+        joined &&
+        (game.settings.joinPolicy === 'open' ||
+          (game.hostId === runtime.sessions.actor.identityId &&
+            game.requests.some(
+              (request) => request.status === 'pending' && request.identityId === joined.actorId,
+            )))
+      ) {
+        setJoinBanner(
+          game.settings.joinPolicy === 'open'
+            ? 'Someone joined the game.'
+            : 'A new join request needs review.',
+        );
+      }
+    }
+    seenEventIds.current = new Set(events.map((event) => event.id));
+  }, [record?.game.revision, runtime]);
+  useEffect(() => {
+    if (!joinBanner) return;
+    const timer = setTimeout(() => setJoinBanner(null), 8000);
+    return () => clearTimeout(timer);
+  }, [joinBanner]);
   if (!record)
     return (
       <View style={styles.content}>
@@ -128,7 +178,6 @@ export function GameScreen({
   const game = record.game;
   const host = game.hostId === runtime.sessions.actor.identityId;
   const round = currentRound(game);
-  const result = calculatedResult(game);
   const rows = leaderboard(game);
   const confirmed = game.confirmations.at(-1);
   async function run(task: () => Promise<unknown>) {
@@ -146,8 +195,10 @@ export function GameScreen({
   async function advance() {
     const missing = missingRoundScores(game);
     if (game.scores.some((score) => score.round === round?.number && score.status === 'pending')) {
-      setTab('review');
-      setError('Review pending scores before closing this round.');
+      setReviewScore(
+        game.scores.find((score) => score.round === round?.number && score.status === 'pending')!
+          .id,
+      );
       return;
     }
     if (missing.length)
@@ -171,590 +222,550 @@ export function GameScreen({
   const invitationUrl = process.env.EXPO_PUBLIC_JOIN_URL
     ? `${process.env.EXPO_PUBLIC_JOIN_URL}/?code=${game.invitation}`
     : `tallywise://join?code=${game.invitation}`;
+  const pendingRequests = game.requests.filter((request) => request.status === 'pending').length;
+  const statusLabel =
+    game.lifecycle === 'confirmed'
+      ? 'Finished'
+      : game.paused
+        ? 'Paused'
+        : round
+          ? `Round ${round.number}${game.settings.rounds === 'fixed' ? ` of ${game.settings.plannedRounds}` : ''}`
+          : 'In play';
+  async function openInvitationOptions() {
+    let invitationGame = game;
+    if (!game.shared) {
+      try {
+        const session = (await runtime.client?.auth.getSession())?.data.session;
+        if (!session || session.user.is_anonymous) {
+          Alert.alert('Sign in to share', 'Sign in from My games before sharing a local game.');
+          return;
+        }
+        invitationGame = await runtime.sessions.publish(gameId);
+        await refresh();
+      } catch (error) {
+        setError(message(error));
+        return;
+      }
+    }
+    const actions = [
+      () => setInviteOpen(true),
+      () => {
+        const url = process.env.EXPO_PUBLIC_JOIN_URL
+          ? `${process.env.EXPO_PUBLIC_JOIN_URL}/?code=${invitationGame.invitation}`
+          : `tallywise://join?code=${invitationGame.invitation}`;
+        return Share.share({
+          message: `Join ${invitationGame.name} on Tallywise: ${url}\nGame code: ${invitationGame.invitation}`,
+        });
+      },
+    ];
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        { options: ['Show code', 'Send as text', 'Cancel'], cancelButtonIndex: 2 },
+        (index) => {
+          if (index < 2) void actions[index]?.();
+        },
+      );
+    } else {
+      Alert.alert('Share invitation', 'Choose how to share this game.', [
+        { text: 'Show code', onPress: actions[0] },
+        { text: 'Send as text', onPress: actions[1] },
+        { text: 'Cancel', style: 'cancel' },
+      ]);
+    }
+  }
+  async function closeOpenRound() {
+    if (game.scores.some((score) => score.round === round?.number && score.status === 'pending')) {
+      setSettingsTab('people');
+      setSettingsOpen(true);
+      setError('Review pending scores before ending this round.');
+      return;
+    }
+    const missing = missingRoundScores(game);
+    Alert.alert(
+      'End game?',
+      missing.length
+        ? `Record zero for ${missing.map((id) => subjects(game).find((subject) => subject.id === id)?.name).join(', ')} and close this round?`
+        : 'Close this round and review the result?',
+      [
+        { text: 'Keep playing', style: 'cancel' },
+        {
+          text: 'End game',
+          onPress: () =>
+            run(async () => {
+              await dispatch({ type: 'advance', fillMissing: true, finishRounds: true });
+              setFinishOpen(true);
+            }),
+        },
+      ],
+    );
+  }
+  async function finishFixedRound() {
+    if (game.scores.some((score) => score.round === round?.number && score.status === 'pending')) {
+      setSettingsTab('people');
+      setSettingsOpen(true);
+      setError('Review pending scores before closing this round.');
+      return;
+    }
+    const missing = missingRoundScores(game);
+    const finish = () =>
+      run(async () => {
+        await dispatch({ type: 'advance', fillMissing: true, finishRounds: true });
+        setFinishOpen(true);
+      });
+    if (missing.length) {
+      Alert.alert(
+        'Missing round scores',
+        `${missing.map((id) => subjects(game).find((subject) => subject.id === id)?.name).join(', ')} still need a score. Record zero and finish?`,
+        [
+          { text: 'Keep round open', style: 'cancel' },
+          {
+            text: 'Record zeros & finish',
+            onPress: () => {
+              void finish();
+            },
+          },
+        ],
+      );
+    } else await finish();
+  }
   return (
     <>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <View style={styles.between}>
-          <Button title="‹ My games" small secondary onPress={onBack} />
-          <Text style={styles.label}>{game.shared ? 'Shared table' : 'On this device'}</Text>
-        </View>
-        <Text style={styles.title}>{game.name}</Text>
-        <View style={styles.row}>
-          <View style={styles.pill}>
-            <Text style={styles.muted}>
-              {game.lifecycle === 'confirmed'
-                ? 'Finished'
-                : game.paused
-                  ? 'Paused'
-                  : round
-                    ? `Round ${round.number}${game.settings.rounds === 'fixed' ? ` of ${game.settings.plannedRounds}` : ''}`
-                    : 'In play'}
-            </Text>
-          </View>
-          <Text style={styles.muted}>
-            {game.settings.winRule.replaceAll('_', ' ')} ·{' '}
-            {game.trackers.find((tracker) => tracker.id === game.settings.primaryTrackerId)?.name}
-          </Text>
-        </View>
-        {!online && (
-          <Card style={{ backgroundColor: '#F5DFC3' }}>
-            <Text style={styles.body}>{host ? 'Offline? Keep playing.' : 'You’re offline.'}</Text>
-            <Text style={styles.muted}>
-              {host
-                ? 'Your changes save on this device and sync when you reconnect.'
-                : 'These are the last synced scores. Reconnect to submit.'}
-            </Text>
-          </Card>
-        )}
-        {game.shared && !host && (!hostSeen || Date.now() - Date.parse(hostSeen) > 35000) && (
-          <Card>
-            <Text style={styles.body}>Host is offline</Text>
-            <Text style={styles.muted}>
-              Showing the last host-synced round and settings.{' '}
-              {online ? 'You can still submit under these settings.' : ''}
-            </Text>
-          </Card>
-        )}
-        {record.queue.length > 0 && (game.shared || record.cloud) && (
-          <Text style={styles.muted}>{record.queue.length} changes waiting to sync</Text>
-        )}
-        {!!record.reviewQueue?.length && (
-          <Card>
-            <Text style={styles.heading}>Changes from an earlier editor</Text>
-            <Text style={styles.muted}>
-              These were retained after takeover. Review the values and record any corrections you
-              want to keep.
-            </Text>
-            {record.reviewQueue.map((operation) => (
-              <Text key={operation.id} selectable style={styles.muted}>
-                {new Date(operation.at).toLocaleString()} ·{' '}
-                {describeRetainedChange(game, operation.command)}
-              </Text>
-            ))}
-          </Card>
-        )}
-        <ErrorText error={error ?? record.syncError} />
-        {plan && (
-          <Reconciliation
-            game={game}
-            plan={plan}
-            onResolve={(decisions) =>
-              run(async () => {
-                await runtime.sessions.resolve(gameId, decisions);
-                setPlan(null);
-              })
-            }
-          />
-        )}
-        {game.lifecycle === 'confirmed' && confirmed && (
-          <Card style={{ backgroundColor: colors.green }}>
-            <Text style={styles.label}>Result confirmed</Text>
-            <Text style={styles.heading}>
-              {confirmed.winners.length
-                ? confirmed.winners
-                    .map((id) => rows.find((row) => row.subjectId === id)?.name)
-                    .join(' & ') + (confirmed.winners.length > 1 ? ' are co-winners' : ' wins!')
-                : 'No winner recorded'}
-            </Text>
-            {host && (
-              <Button
-                title="Reopen game"
-                secondary
-                onPress={() => run(() => dispatch({ type: 'reopen' }))}
-              />
-            )}
-          </Card>
-        )}
-        <Choices
-          label="At the table"
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: 'scores', label: 'Scores' },
-            { value: 'history', label: 'History' },
-            ...(host
-              ? [
-                  {
-                    value: 'review',
-                    label: `Review${game.scores.some((score) => score.status === 'pending') ? ' •' : ''}`,
-                  },
-                  { value: 'controls', label: 'Controls' },
-                ]
-              : []),
-          ]}
-        />
-        {tab === 'scores' && (
-          <>
-            {rows.map((row, index) => (
-              <Card
-                key={row.subjectId}
-                style={
-                  row.subjectId === result.winners[0]
-                    ? { borderColor: '#9DAF9C', backgroundColor: '#EDF2E9' }
-                    : undefined
-                }
-              >
-                <View style={styles.between}>
-                  <View style={[styles.row, { flex: 1 }]}>
-                    <Text style={[styles.muted, { fontSize: 18, minWidth: 24 }]}>
-                      {String(index + 1).padStart(2, '0')}
-                    </Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.heading}>{row.name}</Text>
-                      <Text style={styles.muted}>
-                        {row.status === 'departed'
-                          ? 'Departed'
-                          : row.eliminated && game.settings.winRule === 'last_standing'
-                            ? 'Eliminated'
-                            : !row.eligible
-                              ? 'Late entry · not result-eligible'
-                              : result.winners.includes(row.subjectId)
-                                ? result.uncertain
-                                  ? 'Arrival needs review'
-                                  : 'Calculated leader'
-                                : row.status === 'view_only'
-                                  ? 'View-only player'
-                                  : 'In play'}
-                      </Text>
-                    </View>
-                  </View>
-                  <Text
-                    style={{
-                      fontSize: 42,
-                      fontWeight: '600',
-                      color: colors.ink,
-                      letterSpacing: -2,
-                    }}
-                  >
-                    {row.total}
-                  </Text>
-                </View>
-                {game.trackers.length > 1 && (
-                  <View style={styles.row}>
-                    {game.trackers
-                      .filter((tracker) => tracker.id !== game.settings.primaryTrackerId)
-                      .map((tracker) => (
-                        <Text key={tracker.id} style={styles.muted}>
-                          {tracker.name}: {row.totals[tracker.id]}
-                        </Text>
-                      ))}
-                  </View>
-                )}
-                {game.lifecycle === 'active' &&
-                  !game.paused &&
-                  !game.reconciling &&
-                  mayScore(row.subjectId) &&
-                  row.status !== 'departed' &&
-                  !(row.eliminated && game.settings.winRule === 'last_standing') && (
-                    <Button
-                      title="+ Record score"
-                      secondary
-                      small
-                      onPress={() => setEditing({ subjectId: row.subjectId })}
-                    />
-                  )}
-              </Card>
-            ))}
-            {game.scores.some((score) => score.status === 'pending') && (
-              <Card>
-                <Text style={styles.heading}>Provisional leaderboard</Text>
-                <Text style={styles.muted}>
-                  Includes the latest pending submissions. These totals are not official.
-                </Text>
-                {leaderboard(game, true).map((row) => (
-                  <View key={row.subjectId} style={styles.between}>
-                    <Text style={styles.body}>{row.name}</Text>
-                    <Text style={styles.heading}>{row.total}</Text>
-                  </View>
-                ))}
-              </Card>
-            )}
-            {host && game.lifecycle === 'active' && (
-              <>
-                {round && (
+      {settingsOpen ? (
+        <Modal animationType="slide" onRequestClose={() => setSettingsOpen(false)}>
+          <SafeAreaView style={styles.page}>
+            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+              <View style={styles.between}>
+                <Text style={styles.title}>Game settings</Text>
+                <Button title="Done" small secondary onPress={() => setSettingsOpen(false)} />
+              </View>
+              <View style={styles.row}>
+                {(
+                  [
+                    ['people', '♙', 'People'],
+                    ['rules', '⚙', 'Table rules'],
+                    ['adjustments', '✎', 'Adjustments'],
+                  ] as const
+                ).map(([key, icon, label]) => (
                   <Button
-                    title={
-                      game.settings.rounds === 'fixed' &&
-                      round.number >= game.settings.plannedRounds
-                        ? 'Close final round'
-                        : 'Close round & continue →'
-                    }
-                    onPress={advance}
-                    disabled={game.paused}
+                    key={key}
+                    title={`${icon}  ${label}${key === 'people' && pendingRequests ? ` · ${pendingRequests}` : ''}`}
+                    small
+                    secondary={settingsTab !== key}
+                    onPress={() => setSettingsTab(key)}
                   />
-                )}
-                {round && game.settings.rounds === 'open_ended' && (
-                  <Button
-                    title="Close this round & finish scoring"
-                    secondary
-                    disabled={game.paused}
-                    onPress={() => {
-                      const missing = missingRoundScores(game);
-                      Alert.alert(
-                        'Close the last round?',
-                        missing.length
-                          ? `Record zero for ${missing.map((id) => rows.find((row) => row.subjectId === id)?.name).join(', ')} and close this round?`
-                          : 'Close this round and review the result?',
-                        [
-                          { text: 'Cancel', style: 'cancel' },
-                          {
-                            text: 'Close round',
-                            onPress: () => {
-                              void run(() =>
-                                dispatch({
-                                  type: 'advance',
-                                  fillMissing: true,
-                                  finishRounds: true,
-                                }),
-                              );
-                            },
-                          },
-                        ],
-                      );
-                    }}
-                  />
-                )}
-                {!round && game.settings.rounds !== 'none' && result.winners.length > 1 && (
-                  <View style={styles.row}>
-                    <Button
-                      title="Tiebreak: leaders"
-                      secondary
-                      onPress={() =>
-                        run(() => dispatch({ type: 'tiebreak', scope: 'tied_leaders' }))
-                      }
-                    />
-                    <Button
-                      title="Tiebreak: everyone"
-                      secondary
-                      onPress={() => run(() => dispatch({ type: 'tiebreak', scope: 'all_active' }))}
-                    />
-                  </View>
-                )}
-                <FinishGame game={game} onConfirm={(command) => run(() => dispatch(command))} />
-              </>
-            )}
-          </>
-        )}
-        {tab === 'history' && (
-          <>
-            {game.rounds.length > 0 && (
-              <Card>
-                <Text style={styles.heading}>Round record</Text>
-                {game.rounds.map((item) => (
-                  <View key={item.number} style={{ gap: 6 }}>
-                    <Text style={styles.label}>
-                      Round {item.number} · {item.status}
-                    </Text>
-                    {subjects(game).map((subject) => (
-                      <View key={subject.id} style={styles.between}>
-                        <Text style={[styles.muted, { flex: 1 }]}>{subject.name}</Text>
-                        <Text style={styles.body}>
-                          {roundValue(
-                            game,
-                            subject.id,
-                            game.settings.primaryTrackerId,
-                            item.number,
-                          ) ?? '—'}
-                        </Text>
-                        {host &&
-                          game.lifecycle === 'active' &&
-                          !game.reconciling &&
-                          (item.subjects.includes(subject.id) ||
-                            item.number < subject.joinedRound) &&
-                          typeof roundValue(
-                            game,
-                            subject.id,
-                            game.settings.primaryTrackerId,
-                            item.number,
-                          ) !== 'number' && (
-                            <Button
-                              title="Add score"
-                              small
-                              secondary
-                              onPress={() =>
-                                setEditing({ subjectId: subject.id, roundNumber: item.number })
-                              }
-                            />
-                          )}
-                      </View>
-                    ))}
-                  </View>
                 ))}
-              </Card>
-            )}
-            {!game.scores.length && (
-              <Card>
-                <Text style={styles.muted}>
-                  The story of your game will appear here. Every score and correction stays in the
-                  record.
-                </Text>
-              </Card>
-            )}
-            {[...game.scores].reverse().map((score) => (
-              <Card key={score.id}>
-                <View style={styles.between}>
-                  <Text style={styles.heading}>
-                    {rows.find((row) => row.subjectId === score.subjectId)?.name}
-                  </Text>
-                  <Text style={styles.heading}>
-                    {score.value >= 0 ? '+' : ''}
-                    {score.value}
-                  </Text>
-                </View>
-                <Text style={styles.muted}>
-                  {game.trackers.find((tracker) => tracker.id === score.trackerId)?.name}
-                  {score.round ? ` · Round ${score.round}` : ''} · {score.status}
-                  {score.replacesId ? ' · Correction' : ''}
-                </Text>
-                <Text style={styles.muted}>
-                  {new Date(score.at).toLocaleString()} · {score.source}
-                  {score.offline ? ' · Offline' : ''}
-                </Text>
-                {game.lifecycle === 'active' &&
-                  (host ||
-                    (mayScore(score.subjectId) &&
-                      score.actorId === runtime.sessions.actor.identityId)) &&
-                  (score.status === 'confirmed' || score.status === 'pending') && (
-                    <Button
-                      title={score.status === 'pending' ? 'Revise submission' : 'Correct score'}
-                      small
-                      secondary
-                      onPress={() => setEditing({ subjectId: score.subjectId, score })}
-                    />
-                  )}
-              </Card>
-            ))}
-            {game.confirmations.map((confirmation, index) => (
-              <Card key={confirmation.id}>
-                <Text style={styles.label}>Result confirmation {index + 1}</Text>
-                <Text style={styles.body}>
-                  {confirmation.winners
-                    .map((id) => rows.find((row) => row.subjectId === id)?.name)
-                    .join(' & ') || 'No winner'}
-                </Text>
-                <Text style={styles.muted}>
-                  {new Date(confirmation.at).toLocaleString()}
-                  {confirmation.reopenedAt ? ' · Reopened' : ''}
-                </Text>
-              </Card>
-            ))}
-            {game.events
-              .filter((event) => !['score', 'review', 'confirm'].includes(event.type))
-              .slice()
-              .reverse()
-              .map((event) => (
-                <Text key={event.id} style={styles.muted}>
-                  {event.type.replaceAll('_', ' ')} · {new Date(event.at).toLocaleString()}
-                </Text>
-              ))}
-          </>
-        )}
-        {tab === 'review' && host && (
-          <>
-            {!game.scores.some((score) => score.status === 'pending') &&
-              !game.requests.some((request) => request.status === 'pending') && (
-                <Card>
-                  <Text style={styles.heading}>All caught up.</Text>
-                  <Text style={styles.muted}>
-                    New submissions and join requests will appear here.
-                  </Text>
-                </Card>
+              </View>
+              {host && settingsTab === 'people' && (
+                <PendingReviews
+                  game={game}
+                  onDispatch={(command) => run(() => dispatch(command))}
+                  onEdit={(score) => setEditing({ subjectId: score.subjectId, score })}
+                />
               )}
-            {game.scores
-              .filter((score) => score.status === 'pending')
-              .map((score) => (
-                <Card key={score.id}>
-                  <Text style={styles.label}>
-                    {score.replacesId ? 'Correction request' : 'Score submission'}
-                  </Text>
-                  <Text style={styles.heading}>
-                    {rows.find((row) => row.subjectId === score.subjectId)?.name}:{' '}
-                    {score.value >= 0 ? '+' : ''}
-                    {score.value}
-                  </Text>
-                  <Text style={styles.muted}>
-                    {game.trackers.find((tracker) => tracker.id === score.trackerId)?.name}
-                    {score.round ? ` · Round ${score.round}` : ''}
-                  </Text>
-                  <Text style={styles.muted}>
-                    Earlier revisions:{' '}
-                    {game.scores
-                      .filter(
-                        (item) =>
-                          item.subjectId === score.subjectId &&
-                          item.trackerId === score.trackerId &&
-                          item.round === score.round &&
-                          item.status === 'superseded' &&
-                          item.actorId === score.actorId,
-                      )
-                      .map((item) => item.value)
-                      .join(', ') || 'None'}
-                  </Text>
-                  <View style={styles.row}>
-                    <Button
-                      title="Approve"
-                      onPress={() =>
-                        run(() => dispatch({ type: 'review', scoreId: score.id, approve: true }))
-                      }
-                    />
-                    <Button
-                      title="Reject"
-                      secondary
-                      onPress={() =>
-                        run(() => dispatch({ type: 'review', scoreId: score.id, approve: false }))
-                      }
-                    />
-                  </View>
-                </Card>
-              ))}
-            {game.requests
-              .filter((request) => request.status === 'pending')
-              .map((request) => (
-                <Card key={request.id}>
-                  <Text style={styles.label}>
-                    {request.claimPlayerId
-                      ? 'Player place claim · host confirmation'
-                      : 'Join request'}
-                  </Text>
-                  <Text style={styles.heading}>{request.name}</Text>
-                  <Text style={styles.muted}>
-                    {request.role}
-                    {request.claimPlayerId
-                      ? ' · Approval transfers this place and its scoring permission.'
-                      : ''}
-                  </Text>
-                  <View style={styles.row}>
-                    <Button
-                      title="Admit"
-                      onPress={() =>
-                        run(() =>
-                          dispatch({ type: 'review_join', requestId: request.id, approve: true }),
-                        )
-                      }
-                    />
-                    <Button
-                      title="Decline"
-                      secondary
-                      onPress={() =>
-                        run(() =>
-                          dispatch({ type: 'review_join', requestId: request.id, approve: false }),
-                        )
-                      }
-                    />
-                  </View>
-                </Card>
-              ))}
-          </>
-        )}
-        {tab === 'controls' && host && (
-          <>
-            {!game.shared ? (
-              <Card>
-                <Text style={styles.heading}>Bring everyone to the table.</Text>
-                <Text style={styles.muted}>
-                  Share this game without losing a single score. Guests can join without creating an
-                  account.
-                </Text>
-                <Button
-                  title="Share this game"
-                  onPress={() =>
-                    run(async () => {
-                      await runtime.ensureOnlineIdentity();
-                      await runtime.sessions.publish(gameId);
-                    })
+              {host && (
+                <Controls
+                  game={game}
+                  actorId={runtime.sessions.actor.identityId}
+                  deviceId={runtime.sessions.actor.deviceId}
+                  dispatch={(command) => run(() => dispatch(command))}
+                  section={
+                    settingsTab === 'people'
+                      ? 'people'
+                      : settingsTab === 'rules'
+                        ? 'table_rules'
+                        : 'adjustments'
                   }
                 />
-              </Card>
-            ) : (
-              <Card>
-                <Text style={styles.label}>Game invitation</Text>
-                <View style={{ alignItems: 'center', gap: 18, padding: 12 }}>
-                  <QRCode
-                    value={invitationUrl}
-                    size={160}
-                    backgroundColor={colors.white}
-                    color={colors.ink}
-                  />
-                  <Text selectable style={[styles.title, { letterSpacing: 4 }]}>
-                    {game.invitation}
-                  </Text>
-                </View>
-                <Text style={styles.muted}>
-                  {game.lifecycle === 'confirmed'
-                    ? 'Invitations are closed until this game is reopened.'
-                    : 'Scan, enter the code, or share the link.'}
-                </Text>
+              )}
+              {host && settingsTab === 'adjustments' && (
                 <Button
-                  title="Share invitation"
-                  onPress={() =>
-                    Share.share({
-                      message: `Join ${game.name} on Tallywise: ${invitationUrl}\nGame code: ${game.invitation}`,
-                    })
-                  }
-                />
-                <Button
-                  title="Rotate invitation"
+                  title="Save this setup as a preset"
                   secondary
                   onPress={() =>
-                    run(() =>
-                      dispatch({
-                        type: 'rotate_invitation',
-                        code: crypto
-                          .randomUUID()
-                          .replaceAll('-', '')
-                          .slice(0, 8)
-                          .toUpperCase()
-                          .replaceAll('0', 'A')
-                          .replaceAll('1', 'B'),
-                      }),
-                    )
+                    run(async () => {
+                      const preset = await runtime.sessions.savePreset(
+                        game.name,
+                        setupFromGame(game),
+                      );
+                      await runtime.saveCloudPreset(preset);
+                      Alert.alert('Preset saved', 'Future games get their own copy of this setup.');
+                    })
                   }
                 />
-              </Card>
-            )}
-            <Controls
+              )}
+              {!host && <Text style={styles.muted}>Only the host can change game settings.</Text>}
+            </ScrollView>
+          </SafeAreaView>
+        </Modal>
+      ) : (
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <View style={styles.between}>
+            <Button title="‹ My games" small secondary onPress={onBack} />
+            <View style={styles.row}>
+              <Button title="Podium" small secondary onPress={() => setPodiumOpen(true)} />
+              <Button title="Share" small secondary onPress={openInvitationOptions} />
+              {host && (
+                <Button
+                  title={`Settings${pendingRequests ? ` · ${pendingRequests}` : ''}`}
+                  small
+                  secondary
+                  onPress={() => {
+                    setSettingsTab('people');
+                    setSettingsOpen(true);
+                  }}
+                />
+              )}
+            </View>
+          </View>
+          <View style={styles.between}>
+            <Text style={styles.title}>{game.name}</Text>
+            <View style={styles.pill}>
+              <Text style={styles.muted}>{statusLabel}</Text>
+            </View>
+          </View>
+          {!online && (
+            <Card style={{ backgroundColor: '#F5DFC3' }}>
+              <Text style={styles.body}>{host ? 'Offline? Keep playing.' : 'You’re offline.'}</Text>
+              <Text style={styles.muted}>
+                {host
+                  ? 'Your changes save on this device and sync when you reconnect.'
+                  : 'These are the last synced scores. Reconnect to submit.'}
+              </Text>
+            </Card>
+          )}
+          {game.shared && !host && (!hostSeen || Date.now() - Date.parse(hostSeen) > 35000) && (
+            <Card>
+              <Text style={styles.body}>Host is offline</Text>
+              <Text style={styles.muted}>
+                Showing the last host-synced round and settings.{' '}
+                {online ? 'You can still submit under these settings.' : ''}
+              </Text>
+            </Card>
+          )}
+          {record.queue.length > 0 && (game.shared || record.cloud) && (
+            <Text style={styles.muted}>{record.queue.length} changes waiting to sync</Text>
+          )}
+          {!!record.reviewQueue?.length && (
+            <Card>
+              <Text style={styles.heading}>Changes from an earlier editor</Text>
+              <Text style={styles.muted}>
+                These were retained after takeover. Review the values and record any corrections you
+                want to keep.
+              </Text>
+              {record.reviewQueue.map((operation) => (
+                <Text key={operation.id} selectable style={styles.muted}>
+                  {new Date(operation.at).toLocaleString()} ·{' '}
+                  {describeRetainedChange(game, operation.command)}
+                </Text>
+              ))}
+            </Card>
+          )}
+          <ErrorText error={error ?? record.syncError} />
+          {plan && (
+            <Reconciliation
               game={game}
-              actorId={runtime.sessions.actor.identityId}
-              deviceId={runtime.sessions.actor.deviceId}
-              dispatch={(command) => run(() => dispatch(command))}
-            />
-            <Button
-              title="Save this setup as a preset"
-              secondary
-              onPress={() =>
+              plan={plan}
+              onResolve={(decisions) =>
                 run(async () => {
-                  const preset = await runtime.sessions.savePreset(game.name, setupFromGame(game));
-                  await runtime.saveCloudPreset(preset);
-                  Alert.alert('Preset saved', 'Future games get their own copy of this setup.');
+                  await runtime.sessions.resolve(gameId, decisions);
+                  setPlan(null);
                 })
               }
             />
-          </>
-        )}
-        {!host && game.lifecycle === 'active' && game.settings.allowSelfNaming && (
-          <SelfRename
-            game={game}
-            identityId={runtime.sessions.actor.identityId}
-            dispatch={(command) => run(() => dispatch(command))}
-          />
-        )}
-        {!host && (
-          <Button
-            title="Leave this game"
-            secondary
-            onPress={() =>
-              run(async () => {
-                const member = game.members.find(
-                  (item) => item.identityId === runtime.sessions.actor.identityId,
+          )}
+          {joinBanner && (
+            <Card style={{ backgroundColor: colors.green }}>
+              <View style={styles.between}>
+                <Pressable
+                  onPress={() => {
+                    if (host) {
+                      setSettingsTab('people');
+                      setSettingsOpen(true);
+                    }
+                  }}
+                >
+                  <Text style={styles.body}>
+                    {joinBanner}
+                    {host ? ' · Open People' : ''}
+                  </Text>
+                </Pressable>
+                <Button title="Dismiss" small secondary onPress={() => setJoinBanner(null)} />
+              </View>
+            </Card>
+          )}
+          {game.lifecycle === 'confirmed' && confirmed && (
+            <Card style={{ backgroundColor: colors.green }}>
+              <Text style={styles.label}>Result confirmed</Text>
+              <Text style={styles.heading}>
+                {confirmed.winners.length
+                  ? confirmed.winners
+                      .map((id) => rows.find((row) => row.subjectId === id)?.name)
+                      .join(' & ') + (confirmed.winners.length > 1 ? ' are co-winners' : ' wins!')
+                  : 'No winner recorded'}
+              </Text>
+              {host && (
+                <Button
+                  title="Reopen game"
+                  secondary
+                  onPress={() => run(() => dispatch({ type: 'reopen' }))}
+                />
+              )}
+            </Card>
+          )}
+          <View
+            style={[
+              styles.row,
+              { alignSelf: 'center', backgroundColor: colors.green, borderRadius: 100, padding: 4 },
+            ]}
+          >
+            {(['scores', 'history'] as const).map((value) => (
+              <Pressable
+                key={value}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: tab === value }}
+                onPress={() => setTab(value)}
+                style={{
+                  borderRadius: 100,
+                  paddingHorizontal: 24,
+                  paddingVertical: 10,
+                  backgroundColor: tab === value ? colors.ink : 'transparent',
+                }}
+              >
+                <Text
+                  style={{ color: tab === value ? colors.white : colors.ink, fontWeight: '600' }}
+                >
+                  {value === 'scores' ? 'Score' : 'History'}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          {tab === 'scores' ? (
+            <>
+              {subjects(game).map((subject) => {
+                const row = rows.find((item) => item.subjectId === subject.id)!;
+                const pending = game.scores.filter(
+                  (score) => score.subjectId === subject.id && score.status === 'pending',
                 );
-                if (member?.playerId)
-                  await dispatch({ type: 'player', playerId: member.playerId, status: 'departed' });
-                onBack();
-              })
-            }
-          />
-        )}
-      </ScrollView>
+                return (
+                  <Card key={subject.id}>
+                    <View style={styles.between}>
+                      <Text style={styles.heading}>{subject.name}</Text>
+                      <Text style={{ fontSize: 38, fontWeight: '700', color: colors.ink }}>
+                        {row.total}
+                      </Text>
+                    </View>
+                    {pending.length > 0 && (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => setReviewScore(pending[0]!.id)}
+                      >
+                        <Text style={styles.label}>
+                          {pending.length} pending {pending.length === 1 ? 'score' : 'scores'} · tap
+                          to review
+                        </Text>
+                      </Pressable>
+                    )}
+                    {game.lifecycle === 'active' &&
+                      !game.paused &&
+                      !game.reconciling &&
+                      mayScore(subject.id) &&
+                      subject.status !== 'departed' &&
+                      !(subject.eliminated && game.settings.winRule === 'last_standing') && (
+                        <Button
+                          title="+ Record score"
+                          secondary
+                          small
+                          onPress={() => setEditing({ subjectId: subject.id })}
+                        />
+                      )}
+                  </Card>
+                );
+              })}
+              {game.scores.some((score) => score.status === 'pending') && !host && (
+                <Card>
+                  <Text style={styles.label}>Pending proposals</Text>
+                  {leaderboard(game, true).map((row) => (
+                    <View key={row.subjectId} style={styles.between}>
+                      <Text style={styles.muted}>{row.name}</Text>
+                      <Text style={styles.body}>{row.total}</Text>
+                    </View>
+                  ))}
+                  <Text style={styles.muted}>
+                    Proposed changes are excluded from confirmed totals.
+                  </Text>
+                </Card>
+              )}
+              {host && game.lifecycle === 'active' && (
+                <>
+                  {round &&
+                    (game.settings.rounds === 'fixed' &&
+                    round.number >= game.settings.plannedRounds ? (
+                      <Button
+                        title="End round and finish game"
+                        onPress={finishFixedRound}
+                        disabled={game.paused}
+                      />
+                    ) : (
+                      <Button title="End round" onPress={advance} disabled={game.paused} />
+                    ))}
+                  {game.settings.rounds === 'fixed' &&
+                    round &&
+                    round.number < game.settings.plannedRounds && (
+                      <Button
+                        title="Finish early"
+                        secondary
+                        disabled={game.paused}
+                        onPress={() =>
+                          Alert.alert(
+                            'Skip remaining rounds?',
+                            `Finish now and skip ${game.settings.plannedRounds - round.number} remaining rounds?`,
+                            [
+                              { text: 'Keep playing', style: 'cancel' },
+                              {
+                                text: 'Skip & finish',
+                                onPress: () =>
+                                  run(async () => {
+                                    await dispatch({
+                                      type: 'advance',
+                                      fillMissing: true,
+                                      finishRounds: true,
+                                    });
+                                    setFinishOpen(true);
+                                  }),
+                              },
+                            ],
+                          )
+                        }
+                      />
+                    )}
+                  {round && game.settings.rounds === 'open_ended' && (
+                    <Button
+                      title="End game"
+                      secondary
+                      disabled={game.paused}
+                      onPress={() => closeOpenRound()}
+                    />
+                  )}
+                  {(!round || game.settings.rounds === 'none') && (
+                    <FinishGame
+                      game={game}
+                      onConfirm={(command) => run(() => dispatch(command))}
+                      onTiebreak={(scope) => run(() => dispatch({ type: 'tiebreak', scope }))}
+                    />
+                  )}
+                </>
+              )}
+            </>
+          ) : (
+            <HistoryGrid
+              game={game}
+              host={host}
+              onReviewScore={(score) => setReviewScore(score.id)}
+              onInspect={(score) => setScoreDetail(score)}
+              onEdit={(subjectId, score, roundNumber) =>
+                setEditing({ subjectId, score, roundNumber })
+              }
+            />
+          )}
+          {!host && game.lifecycle === 'active' && game.settings.allowSelfNaming && (
+            <SelfRename
+              game={game}
+              identityId={runtime.sessions.actor.identityId}
+              dispatch={(command) => run(() => dispatch(command))}
+            />
+          )}
+          {!host && (
+            <Button
+              title="Leave this game"
+              secondary
+              onPress={() =>
+                run(async () => {
+                  const member = game.members.find(
+                    (item) => item.identityId === runtime.sessions.actor.identityId,
+                  );
+                  if (member?.playerId)
+                    await dispatch({
+                      type: 'player',
+                      playerId: member.playerId,
+                      status: 'departed',
+                    });
+                  onBack();
+                })
+              }
+            />
+          )}
+        </ScrollView>
+      )}
+      {podiumOpen && <Podium rows={rows} onClose={() => setPodiumOpen(false)} />}
+      {inviteOpen && (
+        <InvitationSheet
+          game={game}
+          invitationUrl={invitationUrl}
+          host={host}
+          onClose={() => setInviteOpen(false)}
+          onRotate={() =>
+            run(() =>
+              dispatch({
+                type: 'rotate_invitation',
+                code: crypto
+                  .randomUUID()
+                  .replaceAll('-', '')
+                  .slice(0, 8)
+                  .toUpperCase()
+                  .replaceAll('0', 'A')
+                  .replaceAll('1', 'B'),
+              }),
+            )
+          }
+        />
+      )}
+      {reviewScore && (
+        <PendingScoreSheet
+          game={game}
+          scoreId={reviewScore}
+          onClose={() => setReviewScore(null)}
+          onDecision={(scoreId, approve) =>
+            run(async () => {
+              await dispatch({ type: 'review', scoreId, approve });
+              setReviewScore(null);
+            })
+          }
+        />
+      )}
+      {scoreDetail && (
+        <ScoreDetailSheet
+          game={game}
+          score={scoreDetail}
+          canEdit={
+            game.lifecycle === 'active' &&
+            (host ||
+              (mayScore(scoreDetail.subjectId) &&
+                scoreDetail.actorId === runtime.sessions.actor.identityId))
+          }
+          onClose={() => setScoreDetail(null)}
+          onEdit={() => {
+            setEditing({ subjectId: scoreDetail.subjectId, score: scoreDetail });
+            setScoreDetail(null);
+          }}
+        />
+      )}
+      {finishOpen && (
+        <Modal animationType="slide" onRequestClose={() => setFinishOpen(false)}>
+          <SafeAreaView style={styles.page}>
+            <ScrollView contentContainerStyle={styles.content}>
+              <Button title="Close" secondary onPress={() => setFinishOpen(false)} />
+              <FinishGame
+                game={game}
+                onConfirm={async (command) => {
+                  await run(() => dispatch(command));
+                  setFinishOpen(false);
+                }}
+                onTiebreak={(scope) => run(() => dispatch({ type: 'tiebreak', scope }))}
+              />
+            </ScrollView>
+          </SafeAreaView>
+        </Modal>
+      )}
       {editing && (
         <ScoreEditor
           game={game}
@@ -769,6 +780,468 @@ export function GameScreen({
         />
       )}
     </>
+  );
+}
+
+function Podium({ rows, onClose }: { rows: ReturnType<typeof leaderboard>; onClose: () => void }) {
+  return (
+    <Modal
+      animationType="slide"
+      presentationStyle="pageSheet"
+      allowSwipeDismissal
+      onRequestClose={onClose}
+    >
+      <SafeAreaView style={styles.page}>
+        <ScrollView contentContainerStyle={styles.content}>
+          <View style={styles.between}>
+            <Text style={styles.title}>Podium</Text>
+            <Button title="Done" small secondary onPress={onClose} />
+          </View>
+          {rows.map((row, index) => (
+            <Card
+              key={row.subjectId}
+              style={index === 0 ? { backgroundColor: colors.green } : undefined}
+            >
+              <View style={styles.between}>
+                <Text style={styles.heading}>
+                  {index + 1}. {row.name}
+                </Text>
+                <Text style={styles.heading}>{row.total}</Text>
+              </View>
+            </Card>
+          ))}
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+function InvitationSheet({
+  game,
+  invitationUrl,
+  host,
+  onClose,
+  onRotate,
+}: {
+  game: Game;
+  invitationUrl: string;
+  host: boolean;
+  onClose: () => void;
+  onRotate: () => void;
+}) {
+  return (
+    <Modal animationType="slide" onRequestClose={onClose}>
+      <SafeAreaView style={styles.page}>
+        <ScrollView contentContainerStyle={styles.content}>
+          <View style={styles.between}>
+            <Text style={styles.title}>Invitation</Text>
+            <Button title="Done" small secondary onPress={onClose} />
+          </View>
+          <Card>
+            <View style={{ alignItems: 'center', gap: 18, padding: 12 }}>
+              <QRCode
+                value={invitationUrl}
+                size={220}
+                backgroundColor={colors.white}
+                color={colors.ink}
+              />
+              <Text selectable style={[styles.title, { letterSpacing: 4 }]}>
+                {game.invitation}
+              </Text>
+            </View>
+          </Card>
+          <Text style={styles.muted}>
+            {game.lifecycle === 'confirmed'
+              ? 'Invitations are closed until this game is reopened.'
+              : 'Scan the QR code or enter the invitation code.'}
+          </Text>
+          {host && game.lifecycle !== 'confirmed' && (
+            <Button title="Rotate invitation" secondary onPress={onRotate} />
+          )}
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+function PendingReviews({
+  game,
+  onDispatch,
+  onEdit,
+}: {
+  game: Game;
+  onDispatch: (command: Command) => Promise<void>;
+  onEdit: (score: Score) => void;
+}) {
+  const scores = game.scores.filter((score) => score.status === 'pending');
+  const requests = game.requests.filter((request) => request.status === 'pending');
+  return (
+    <Card>
+      <Text style={styles.heading}>People</Text>
+      {!scores.length && !requests.length && (
+        <Text style={styles.muted}>No pending scores or join requests.</Text>
+      )}
+      {scores.map((score) => (
+        <View key={score.id} style={{ gap: 8 }}>
+          <Text style={styles.label}>
+            {score.replacesId ? 'Correction request' : 'Score proposal'}
+          </Text>
+          <Text style={styles.body}>
+            {subjects(game).find((subject) => subject.id === score.subjectId)?.name}:{' '}
+            {score.value >= 0 ? '+' : ''}
+            {score.value}
+            {score.round ? ` · Round ${score.round}` : ''}
+          </Text>
+          {score.replacesId && (
+            <Text style={styles.muted}>Tap the proposal to inspect its correction.</Text>
+          )}
+          <Pressable accessibilityRole="button" onPress={() => onEdit(score)}>
+            <Text style={styles.label}>Inspect proposal</Text>
+          </Pressable>
+          <View style={styles.row}>
+            <Button
+              title="Approve"
+              onPress={() => onDispatch({ type: 'review', scoreId: score.id, approve: true })}
+            />
+            <Button
+              title="Reject"
+              secondary
+              onPress={() => onDispatch({ type: 'review', scoreId: score.id, approve: false })}
+            />
+          </View>
+        </View>
+      ))}
+      {requests.map((request) => (
+        <View key={request.id} style={{ gap: 8 }}>
+          <Text style={styles.label}>
+            {request.claimPlayerId ? 'Player place claim' : 'Join request'}
+          </Text>
+          <Text style={styles.body}>{request.name}</Text>
+          <Text style={styles.muted}>
+            {request.role}
+            {request.claimPlayerId
+              ? ' · Approval transfers this place and its scoring permission.'
+              : ''}
+          </Text>
+          <View style={styles.row}>
+            <Button
+              title="Admit"
+              onPress={() =>
+                onDispatch({ type: 'review_join', requestId: request.id, approve: true })
+              }
+            />
+            <Button
+              title="Decline"
+              secondary
+              onPress={() =>
+                onDispatch({ type: 'review_join', requestId: request.id, approve: false })
+              }
+            />
+          </View>
+        </View>
+      ))}
+    </Card>
+  );
+}
+
+function PendingScoreSheet({
+  game,
+  scoreId,
+  onClose,
+  onDecision,
+}: {
+  game: Game;
+  scoreId: string;
+  onClose: () => void;
+  onDecision: (scoreId: string, approve: boolean) => void;
+}) {
+  const score = game.scores.find((item) => item.id === scoreId);
+  if (!score) return null;
+  const original = game.scores.find((item) => item.id === score.replacesId);
+  return (
+    <Modal transparent animationType="slide" onRequestClose={onClose}>
+      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0006' }}>
+        <SafeAreaView
+          style={[
+            styles.page,
+            { maxHeight: '78%', borderTopLeftRadius: 24, borderTopRightRadius: 24 },
+          ]}
+        >
+          <ScrollView contentContainerStyle={styles.content}>
+            <View style={styles.between}>
+              <Text style={styles.title}>Pending score</Text>
+              <Button title="Close" small secondary onPress={onClose} />
+            </View>
+            <Text style={styles.heading}>
+              {subjects(game).find((item) => item.id === score.subjectId)?.name}
+            </Text>
+            {original && <CorrectedScoreCard original={original} current={score} />}
+            <Text style={styles.body}>
+              {score.value >= 0 ? '+' : ''}
+              {score.value}
+              {score.round ? ` · Round ${score.round}` : ''}
+            </Text>
+            <View style={styles.row}>
+              <Button title="Approve" onPress={() => onDecision(score.id, true)} />
+              <Button title="Reject" secondary onPress={() => onDecision(score.id, false)} />
+            </View>
+          </ScrollView>
+        </SafeAreaView>
+      </View>
+    </Modal>
+  );
+}
+
+function CorrectedScoreCard({ original, current }: { original: Score; current: Score }) {
+  return (
+    <Card>
+      <Text style={styles.label}>Corrected</Text>
+      <Text style={styles.body}>
+        Original {original.value >= 0 ? '+' : ''}
+        {original.value} · Current {current.value >= 0 ? '+' : ''}
+        {current.value}
+      </Text>
+    </Card>
+  );
+}
+
+function ScoreDetailSheet({
+  game,
+  score,
+  canEdit,
+  onClose,
+  onEdit,
+}: {
+  game: Game;
+  score: Score;
+  canEdit: boolean;
+  onClose: () => void;
+  onEdit: () => void;
+}) {
+  const original = game.scores.find((item) => item.id === score.replacesId);
+  return (
+    <Modal transparent animationType="slide" onRequestClose={onClose}>
+      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0006' }}>
+        <SafeAreaView
+          style={[
+            styles.page,
+            { maxHeight: '78%', borderTopLeftRadius: 24, borderTopRightRadius: 24 },
+          ]}
+        >
+          <ScrollView contentContainerStyle={styles.content}>
+            <View style={styles.between}>
+              <Text style={styles.title}>Score entry</Text>
+              <Button title="Close" small secondary onPress={onClose} />
+            </View>
+            <Text style={styles.heading}>
+              {subjects(game).find((item) => item.id === score.subjectId)?.name}
+            </Text>
+            {original && <CorrectedScoreCard original={original} current={score} />}
+            <Text style={styles.body}>
+              {score.value >= 0 ? '+' : ''}
+              {score.value}
+              {score.round ? ` · Round ${score.round}` : ''}
+            </Text>
+            <Text style={styles.muted}>
+              {game.trackers.find((item) => item.id === score.trackerId)?.name} ·{' '}
+              {new Date(score.at).toLocaleString()}
+            </Text>
+            {canEdit && <Button title="Correct score" secondary onPress={onEdit} />}
+          </ScrollView>
+        </SafeAreaView>
+      </View>
+    </Modal>
+  );
+}
+
+function HistoryGrid({
+  game,
+  host,
+  onReviewScore,
+  onInspect,
+  onEdit,
+}: {
+  game: Game;
+  host: boolean;
+  onReviewScore: (score: Score) => void;
+  onInspect: (score: Score) => void;
+  onEdit: (subjectId: string, score?: Score, roundNumber?: number) => void;
+}) {
+  const headerScroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const list = subjects(game);
+  const primary = game.settings.primaryTrackerId;
+  const tracker = game.trackers.find((item) => item.id === primary);
+  const active = game.scores.filter(
+    (score) => score.trackerId === primary && score.status === 'confirmed',
+  );
+  const totals = new Map(list.map((subject) => [subject.id, tracker?.startingValue ?? 0]));
+  const rounds = game.rounds;
+  const valueFor = (subjectId: string, roundNumber: number) =>
+    roundValue(game, subjectId, primary, roundNumber);
+  const cell = (subjectId: string, value: number | 'Not played' | null, roundNumber?: number) => {
+    const score =
+      roundNumber === undefined
+        ? active.find((item) => item.subjectId === subjectId && item.id === entryScoreId)
+        : active.find((item) => item.subjectId === subjectId && item.round === roundNumber);
+    if (typeof value === 'number') {
+      const total = (totals.get(subjectId) ?? 0) + value;
+      totals.set(subjectId, total);
+      const record = score;
+      return (
+        <Pressable
+          key={subjectId}
+          accessibilityRole={record ? 'button' : undefined}
+          onPress={record ? () => onInspect(record) : undefined}
+          style={{ width: 136, padding: 10, borderLeftWidth: 1, borderColor: colors.line }}
+        >
+          <Text style={styles.body}>
+            {value >= 0 ? '+' : ''}
+            {value} → {total}
+          </Text>
+        </Pressable>
+      );
+    }
+    const subject = list.find((item) => item.id === subjectId)!;
+    const label =
+      value === 'Not played' || (roundNumber !== undefined && roundNumber < subject.joinedRound)
+        ? 'Not played'
+        : 'No score yet';
+    return (
+      <View
+        key={subjectId}
+        style={{ width: 136, padding: 10, borderLeftWidth: 1, borderColor: colors.line }}
+      >
+        <Text style={styles.muted}>{label}</Text>
+      </View>
+    );
+  };
+  let entryScoreId = '';
+  const entry = (score: Score) => {
+    entryScoreId = score.id;
+    const total = (totals.get(score.subjectId) ?? 0) + score.value;
+    totals.set(score.subjectId, total);
+    return (
+      <View key={score.id} style={styles.row}>
+        <Text style={[styles.muted, { width: 92 }]}>
+          {new Date(score.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+        </Text>
+        {list.map((subject) =>
+          subject.id === score.subjectId ? (
+            <Pressable
+              key={subject.id}
+              accessibilityRole="button"
+              onPress={() => onInspect(score)}
+              style={{ width: 136, padding: 10, borderLeftWidth: 1, borderColor: colors.line }}
+            >
+              <Text style={styles.body}>
+                {score.value >= 0 ? '+' : ''}
+                {score.value} → {total}
+              </Text>
+            </Pressable>
+          ) : (
+            <View
+              key={subject.id}
+              style={{ width: 136, padding: 10, borderLeftWidth: 1, borderColor: colors.line }}
+            />
+          ),
+        )}
+      </View>
+    );
+  };
+  return (
+    <Card style={{ paddingHorizontal: 12 }}>
+      <ScrollView
+        ref={headerScroll}
+        horizontal
+        scrollEnabled={false}
+        showsHorizontalScrollIndicator={false}
+      >
+        <View style={[styles.row, { backgroundColor: colors.white }]}>
+          <Text style={[styles.label, { width: 92 }]}>Entry</Text>
+          {list.map((subject) => (
+            <Text
+              key={subject.id}
+              numberOfLines={1}
+              style={[styles.label, { width: 136, padding: 10 }]}
+            >
+              {subject.name}
+            </Text>
+          ))}
+        </View>
+      </ScrollView>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator
+        scrollEventThrottle={16}
+        onScroll={(event) =>
+          headerScroll.current?.scrollTo({
+            x: event.nativeEvent.contentOffset.x,
+            animated: false,
+          })
+        }
+      >
+        <ScrollView style={{ maxHeight: 460 }} nestedScrollEnabled>
+          <View>
+            {rounds.length > 0
+              ? rounds.map((round) => (
+                  <View key={round.number}>
+                    <Text style={[styles.label, { paddingVertical: 12 }]}>
+                      Round {round.number}
+                      {round.kind === 'tiebreak' ? ' · Tiebreak' : ''}
+                    </Text>
+                    <View style={styles.row}>
+                      <Text style={[styles.muted, { width: 92 }]}>Scores</Text>
+                      {list.map((subject) =>
+                        cell(subject.id, valueFor(subject.id, round.number), round.number),
+                      )}
+                    </View>
+                  </View>
+                ))
+              : [...active]
+                  .sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id))
+                  .map((score) => entry(score))}
+          </View>
+        </ScrollView>
+      </ScrollView>
+      {game.scores.some((score) => score.status === 'pending') && (
+        <Text style={styles.label}>Pending proposals are excluded from running totals.</Text>
+      )}
+      {!active.length && <Text style={styles.muted}>Score changes will appear here.</Text>}
+      {game.scores
+        .filter((score) => score.status === 'pending')
+        .map((score) => (
+          <Pressable
+            key={score.id}
+            accessibilityRole="button"
+            onPress={() => (host ? onReviewScore(score) : undefined)}
+          >
+            <Text style={styles.label}>
+              {subjects(game).find((item) => item.id === score.subjectId)?.name}:{' '}
+              {score.value >= 0 ? '+' : ''}
+              {score.value} · Pending{host ? ' · tap to review' : ''}
+            </Text>
+          </Pressable>
+        ))}
+      {host &&
+        rounds.some((round) => round.status === 'closed') &&
+        list.map((subject) => {
+          const firstUnfilled = rounds.find(
+            (round) =>
+              round.status === 'closed' &&
+              valueFor(subject.id, round.number) === null &&
+              round.number >= subject.joinedRound,
+          );
+          return firstUnfilled ? (
+            <Button
+              key={subject.id}
+              title={`Add missing score · ${subject.name}`}
+              small
+              secondary
+              onPress={() => onEdit(subject.id, undefined, firstUnfilled.number)}
+            />
+          ) : null;
+        })}
+    </Card>
   );
 }
 
@@ -847,10 +1320,15 @@ function ScoreEditor({
   const [value, setValue] = useState(score ? String(score.value) : '');
   const [error, setError] = useState<string | null>(null);
   return (
-    <Modal animationType="slide" onRequestClose={onClose}>
+    <Modal
+      animationType="slide"
+      presentationStyle="pageSheet"
+      allowSwipeDismissal
+      onRequestClose={onClose}
+    >
       <SafeAreaView style={styles.page}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <Button title="Cancel" secondary onPress={onClose} />
+          <Button title="× Close" secondary onPress={onClose} />
           <Text style={styles.title}>{score ? 'Make it right.' : 'Every point counts.'}</Text>
           <Text style={styles.heading}>
             {subjects(game).find((subject) => subject.id === subjectId)?.name}
@@ -863,6 +1341,12 @@ function ScoreEditor({
               ? 'Enter the corrected signed change. The original stays in history.'
               : 'Enter a signed change, such as +5 points or -3 life, rather than a new total.'}
           </Text>
+          {score?.replacesId && game.scores.find((item) => item.id === score.replacesId) && (
+            <CorrectedScoreCard
+              original={game.scores.find((item) => item.id === score.replacesId)!}
+              current={score}
+            />
+          )}
           <Choices
             label="Tracker"
             options={game.trackers
@@ -875,8 +1359,15 @@ function ScoreEditor({
             label="Score change"
             value={value}
             onChangeText={setValue}
-            keyboardType="numbers-and-punctuation"
+            keyboardType="number-pad"
             autoFocus
+          />
+          <Button
+            title={value.startsWith('-') ? '− Negative' : '+ Positive'}
+            secondary
+            onPress={() =>
+              setValue(value.startsWith('-') ? value.slice(1) : `-${value.replace(/^\+/, '')}`)
+            }
           />
           <View style={styles.row}>
             {[-10, -5, -1, 1, 5, 10].map((change) => (
@@ -917,9 +1408,11 @@ function ScoreEditor({
 function FinishGame({
   game,
   onConfirm,
+  onTiebreak,
 }: {
   game: Game;
   onConfirm: (command: Command) => Promise<void>;
+  onTiebreak?: (scope: 'tied_leaders' | 'all_active') => Promise<void>;
 }) {
   const [basis, setBasis] = useState<
     'calculated' | 'highest_score' | 'first_at_highest' | 'uncertain_order' | 'no_winner'
@@ -939,6 +1432,29 @@ function FinishGame({
           .join(' & ') || 'No winner yet'}
         . The host confirms when play is done.
       </Text>
+      {game.settings.rounds !== 'none' && result.winners.length > 1 && onTiebreak && (
+        <>
+          <Text style={styles.label}>Tiebreak</Text>
+          <View style={styles.row}>
+            <Button
+              title="Tied leaders"
+              secondary
+              onPress={async () => {
+                await onTiebreak('tied_leaders');
+                setOpen(false);
+              }}
+            />
+            <Button
+              title="Everyone"
+              secondary
+              onPress={async () => {
+                await onTiebreak('all_active');
+                setOpen(false);
+              }}
+            />
+          </View>
+        </>
+      )}
       <Choices
         label="Record result"
         value={basis}
