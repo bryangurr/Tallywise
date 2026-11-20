@@ -44,23 +44,17 @@ function parseTimestamp(value: string | undefined) {
 }
 
 export function latestGameActivity(game: Game) {
-  const timestamps = [
-    ...game.events.map(({ at }) => at),
-    ...game.scores.map(({ at }) => at),
-    ...game.confirmations.map(({ at }) => at),
-  ]
-    .map((value) => Date.parse(value))
-    .filter(Number.isFinite);
+  const timestamps = gameActivityTimestamps(game);
   return timestamps.length ? new Date(Math.max(...timestamps)).toISOString() : undefined;
 }
 
 export function earliestGameActivity(game: Game) {
-  const timestamps = [
-    ...game.events.map(({ at }) => at),
-    ...game.scores.map(({ at }) => at),
-    ...game.confirmations.map(({ at }) => at),
-  ]
-    .map((value) => Date.parse(value))
-    .filter(Number.isFinite);
+  const timestamps = gameActivityTimestamps(game);
   return timestamps.length ? new Date(Math.min(...timestamps)).toISOString() : undefined;
+}
+
+function gameActivityTimestamps(game: Game) {
+  return [...game.events, ...game.scores, ...game.confirmations]
+    .map(({ at }) => Date.parse(at))
+    .filter(Number.isFinite);
 }

@@ -47,11 +47,17 @@ export function GameScreen({
   gameId,
   online,
   onBack,
+  onRequestSignIn,
+  resumeShare,
+  onShareResumed,
 }: {
   runtime: Runtime;
   gameId: string;
   online: boolean;
   onBack: () => void;
+  onRequestSignIn: () => void;
+  resumeShare: boolean;
+  onShareResumed: () => void;
 }) {
   const [record, setRecord] = useState<SavedGame | null>(null);
   const [tab, setTab] = useState('scores');
@@ -237,7 +243,7 @@ export function GameScreen({
       try {
         const session = (await runtime.client?.auth.getSession())?.data.session;
         if (!session || session.user.is_anonymous) {
-          Alert.alert('Sign in to share', 'Sign in from My games before sharing a local game.');
+          onRequestSignIn();
           return;
         }
         invitationGame = await runtime.sessions.publish(gameId);
@@ -273,6 +279,11 @@ export function GameScreen({
       ]);
     }
   }
+  useEffect(() => {
+    if (!resumeShare || !record) return;
+    onShareResumed();
+    void openInvitationOptions();
+  }, [resumeShare, record?.game.id]);
   async function closeOpenRound() {
     if (game.scores.some((score) => score.round === round?.number && score.status === 'pending')) {
       setSettingsTab('people');

@@ -29,6 +29,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState('home');
   const [gameId, setGameId] = useState<string | null>(null);
+  const [pendingShareGameId, setPendingShareGameId] = useState<string | null>(null);
   const [setup, setSetup] = useState(false);
   const [editingPreset, setEditingPreset] = useState<Preset | undefined>();
   const [setupInitial, setSetupInitial] = useState<Preset | undefined>();
@@ -90,7 +91,7 @@ export default function App() {
     <SafeAreaProvider>
       <SafeAreaView style={styles.page}>
         <StatusBar style="dark" />
-        {!setup && (
+        {!setup && !gameId && tab !== 'account' && (
           <View
             style={{
               paddingHorizontal: 22,
@@ -124,6 +125,13 @@ export default function App() {
             gameId={gameId}
             online={online}
             onBack={() => setGameId(null)}
+            onRequestSignIn={() => {
+              setPendingShareGameId(gameId);
+              setGameId(null);
+              setTab('account');
+            }}
+            resumeShare={pendingShareGameId === gameId}
+            onShareResumed={() => setPendingShareGameId(null)}
           />
         ) : setup ? (
           <SetupScreen
@@ -147,7 +155,12 @@ export default function App() {
             onJoined={setGameId}
           />
         ) : tab === 'account' ? (
-          <AccountScreen runtime={runtime} />
+          <AccountScreen
+            runtime={runtime}
+            onSignedIn={() => {
+              if (pendingShareGameId) setGameId(pendingShareGameId);
+            }}
+          />
         ) : (
           <Library
             runtime={runtime}
