@@ -25,6 +25,8 @@ jobs:
       VITE_ANDROID_APP_URL: ${{ vars.VITE_ANDROID_APP_URL }}
       VITE_IOS_TEAM_ID: ${{ vars.VITE_IOS_TEAM_ID }}
       VITE_ANDROID_SHA256_CERT_FINGERPRINT: ${{ vars.VITE_ANDROID_SHA256_CERT_FINGERPRINT }}
+      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -42,6 +44,11 @@ jobs:
 
       - name: Build invitation site
         run: npm run build:join
+
+      - name: Check browser game settings
+        run: |
+          test -n "$VITE_SUPABASE_URL" || { echo "Missing VITE_SUPABASE_URL repository variable"; exit 1; }
+          test -n "$VITE_SUPABASE_ANON_KEY" || { echo "Missing VITE_SUPABASE_ANON_KEY repository variable"; exit 1; }
 
       - name: Check Cloudflare settings
         env:

@@ -8,14 +8,16 @@ Create a Cloudflare Pages project for the `apps/join` invitation site using **Di
 
 In the GitHub repository, add these Actions repository variables:
 
-| Variable                               | Value                                                    |
-| -------------------------------------- | -------------------------------------------------------- |
-| `CLOUDFLARE_ACCOUNT_ID`                | The Cloudflare account ID that owns the Pages project    |
-| `CLOUDFLARE_PAGES_PROJECT_NAME`        | The exact Pages project name                             |
-| `VITE_IOS_APP_URL`                     | Optional iOS App Store URL                               |
-| `VITE_ANDROID_APP_URL`                 | Optional Google Play URL                                 |
-| `VITE_IOS_TEAM_ID`                     | Optional real Apple team ID for associated-domain output |
-| `VITE_ANDROID_SHA256_CERT_FINGERPRINT` | Optional real Android signing certificate fingerprint    |
+| Variable                               | Value                                                        |
+| -------------------------------------- | ------------------------------------------------------------ |
+| `CLOUDFLARE_ACCOUNT_ID`                | The Cloudflare account ID that owns the Pages project        |
+| `CLOUDFLARE_PAGES_PROJECT_NAME`        | The exact Pages project name                                 |
+| `VITE_SUPABASE_URL`                    | Supabase project URL used by browser guest sessions          |
+| `VITE_SUPABASE_ANON_KEY`               | Supabase publishable/anon key used by browser guest sessions |
+| `VITE_IOS_APP_URL`                     | Optional iOS App Store URL                                   |
+| `VITE_ANDROID_APP_URL`                 | Optional Google Play URL                                     |
+| `VITE_IOS_TEAM_ID`                     | Optional real Apple team ID for associated-domain output     |
+| `VITE_ANDROID_SHA256_CERT_FINGERPRINT` | Optional real Android signing certificate fingerprint        |
 
 Add this Actions repository secret:
 
@@ -23,7 +25,7 @@ Add this Actions repository secret:
 | ---------------------- | ----------------------------------------------------------- |
 | `CLOUDFLARE_API_TOKEN` | API token with Cloudflare Pages Edit access for the account |
 
-The build outputs to `apps/join/dist`. Store URLs and app association values are optional; only provide the real production values. They are embedded in the public static site and must not contain secrets.
+The build outputs to `apps/join/dist`. Set the Supabase URL and publishable/anon key so the browser can create account-free guest sessions and use the `game-api` Edge Function. The anon key is public by design; never use the service-role key here. Store URLs and app association values are optional; only provide the real production values. These values are embedded in the public static site and must not contain secrets.
 
 ## Supabase
 

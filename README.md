@@ -5,7 +5,7 @@ A scorekeeper for casual tabletop games, built as a TypeScript monorepo. Start l
 | Location          | Responsibility                                                                                        |
 | ----------------- | ----------------------------------------------------------------------------------------------------- |
 | `apps/mobile`     | Expo / React Native app for iOS and Android; SQLite storage, QR scanning, optional email-code sign-in |
-| `apps/join`       | Small web invitation fallback; keeps the game code and opens the app                                  |
+| `apps/join`       | Invitation page and account-free browser participation for shared games                               |
 | `packages/domain` | Validated GameSession operations, permissions, rounds, scoring, result calculation, reconciliation    |
 | `packages/client` | Durable SQLite records and outbox, session and preset library, Supabase transport                     |
 | `packages/server` | Authenticated server operations and atomic persistence adapter                                        |
@@ -22,7 +22,7 @@ npm start
 
 Open the project with a compatible Expo Go client or a development build. `npm run ios` and `npm run android` launch a configured simulator or emulator. No backend or environment variables are needed for local games and private local presets.
 
-To run the invitation fallback, use `npm run join`. Its development address is printed in the terminal. `npm run build:join` writes the static site to `apps/join/dist`.
+To run the invitation page, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `apps/join/.env`, then use `npm run join`. Its development address is printed in the terminal. `npm run build:join` writes the static site to `apps/join/dist`.
 
 ## Enable shared games and accounts
 
@@ -36,7 +36,7 @@ supabase functions serve game-api
 
 Copy `.env.example` to `apps/mobile/.env` and set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` from `supabase status`. Use your computer's LAN address rather than `127.0.0.1` for a physical phone; Android emulators commonly use `10.0.2.2`. Restart Expo after changing environment variables. Never put the service-role key in the app.
 
-Set `EXPO_PUBLIC_JOIN_URL` to your deployed invitation site's origin. Without it, QR codes and shares use the `tallywise://join?code=…` app link. The web fallback uses that scheme to open installed apps and retains the code for manual entry. To enable store downloads, create `apps/join/.env` with real `VITE_IOS_APP_URL` and `VITE_ANDROID_APP_URL` values before building. Store listings and production hosting are not created by this repository.
+Set `EXPO_PUBLIC_JOIN_URL` to your deployed invitation site's origin. Without it, QR codes and shares use the `tallywise://join?code=…` app link. The invitation page offers app handoff or joining as a browser Player or Spectator; browser scoring and name changes use the same server permissions as the app. To enable store downloads, create `apps/join/.env` with real `VITE_IOS_APP_URL` and `VITE_ANDROID_APP_URL` values before building. Store listings and production hosting are not created by this repository.
 
 An HTTPS join origin also configures iOS associated domains and Android verified app links in the native build. Set the actual `VITE_IOS_TEAM_ID` and `VITE_ANDROID_SHA256_CERT_FINGERPRINT` in `apps/join/.env`; the web build generates the two `.well-known` association files. Serve the Apple file as JSON without redirecting it, and rebuild the native app after setting its join origin. These values must match the real signed app for the OS to open HTTPS invitations directly.
 

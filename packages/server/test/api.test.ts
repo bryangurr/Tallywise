@@ -200,3 +200,113 @@ it('requires an account to publish a shared game while guests can join and score
   );
   expect(leaderboard(game)[0]?.total).toBe(7);
 });
+
+it('resolves invitations publicly and reports browser join, approval, rejection, and retry states', async () => {
+  const server = new GameServer(repository());
+  const host = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const guest = {
+    identityId: 'browser-guest',
+    deviceId: 'browser',
+    epoch: 1,
+    isAnonymous: true,
+  };
+  const game = await server.publish(
+    'browser-game',
+    { name: 'Friday Cards', players: ['Ada'], settings: { joinPolicy: 'approval_required' } },
+    [],
+    host,
+  );
+
+  expect(await server.invitation(game.invitation)).toEqual({
+    name: 'Friday Cards',
+    joinPolicy: 'approval_required',
+  });
+  await expect(server.invitation('ZZZZZZZZ')).rejects.toThrow('no longer valid');
+  expect(await server.joinStatus(game.invitation, guest)).toEqual({
+    status: 'not_joined',
+    game: null,
+  });
+
+  const requested = await server.join(game.invitation, 'Web Guest', 'player', guest, 'first-join');
+  expect(requested.game).toBeNull();
+  expect((await server.joinStatus(game.invitation, guest)).status).toBe('waiting');
+  const pending = (await server.fetch(game.id, host)).requests[0]!;
+  await server.mutate(
+    game.id,
+    {
+      id: 'deny-web-guest',
+      at: new Date().toISOString(),
+      command: { type: 'review_join', requestId: pending.id, approve: false },
+    },
+    host,
+  );
+  expect((await server.joinStatus(game.invitation, guest)).status).toBe('rejected');
+
+  const retry = await server.join(game.invitation, 'Web Guest', 'spectator', guest, 'retry-join');
+  expect(retry.game).toBeNull();
+  const retryRequest = (await server.fetch(game.id, host)).requests.at(-1)!;
+  await server.mutate(
+    game.id,
+    {
+      id: 'approve-web-guest',
+      at: new Date().toISOString(),
+      command: { type: 'review_join', requestId: retryRequest.id, approve: true },
+    },
+    host,
+  );
+  const joined = await server.joinStatus(game.invitation, guest);
+  expect(joined.status).toBe('joined');
+  expect(joined.game?.members.find((member) => member.identityId === guest.identityId)?.role).toBe(
+    'spectator',
+  );
+});
+
+it('keeps browser guest score submission behind the same server permissions', async () => {
+  const server = new GameServer(repository());
+  const host = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const guest = { identityId: 'web-player', deviceId: 'browser', epoch: 1, isAnonymous: true };
+  let game = await server.publish(
+    'browser-score',
+    { players: ['Ada'], settings: { scoringMode: 'host_only' } },
+    [],
+    host,
+  );
+  game = (await server.join(game.invitation, 'Browser Guest', 'player', guest, 'web-join')).game!;
+  const score = {
+    id: 'web-score',
+    at: new Date().toISOString(),
+    command: {
+      type: 'score' as const,
+      subjectId: game.players.at(-1)!.id,
+      trackerId: game.settings.primaryTrackerId,
+      value: 8,
+    },
+  };
+  await expect(server.mutate(game.id, score, guest)).rejects.toThrow(
+    'Only the host can submit scores',
+  );
+
+  game = await server.mutate(
+    game.id,
+    {
+      id: 'allow-web-player',
+      at: new Date().toISOString(),
+      command: { type: 'settings', patch: { scoringMode: 'approval_required' } },
+    },
+    host,
+  );
+  game = await server.mutate(game.id, score, guest);
+  expect(game.scores[0]?.status).toBe('pending');
+  expect(leaderboard(game)[0]?.total).toBe(0);
+  game = await server.mutate(
+    game.id,
+    {
+      id: 'approve-web-score',
+      at: new Date().toISOString(),
+      command: { type: 'review', scoreId: 'web-score', approve: true },
+    },
+    host,
+  );
+  expect(game.scores.find((item) => item.id === 'web-score')?.status).toBe('confirmed');
+  expect(leaderboard(game)[0]?.total).toBe(8);
+});
