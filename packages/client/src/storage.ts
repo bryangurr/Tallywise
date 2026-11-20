@@ -12,6 +12,7 @@ export interface Store {
   get<T>(key: string): Promise<T | null>;
   list<T>(prefix: string): Promise<T[]>;
   set(entries: { key: string; value: unknown }[]): Promise<void>;
+  remove(key: string): Promise<void>;
 }
 export class SqliteStore implements Store {
   constructor(private database: SqlDatabase) {}
@@ -42,6 +43,11 @@ export class SqliteStore implements Store {
           entry.key,
           JSON.stringify(entry.value),
         );
+    });
+  }
+  async remove(key: string) {
+    await this.database.withExclusiveTransactionAsync(async (transaction) => {
+      await transaction.runAsync('DELETE FROM tallywise_records WHERE key = ?', key);
     });
   }
 }

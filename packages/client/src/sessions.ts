@@ -35,6 +35,10 @@ export interface Preset {
   updatedAt: string;
   cloud: boolean;
 }
+export interface SavedPlayer {
+  id: string;
+  name: string;
+}
 export interface Transport {
   publish(record: SavedGame, actor: Actor, share?: boolean): Promise<Game>;
   fetch(gameId: string): Promise<Game>;
@@ -260,17 +264,37 @@ export class GameSessions {
     });
   }
   async presets() {
-    return (await this.store.list<Preset>('preset:')).filter(
+    const records = (await this.store.list<Preset>('preset:')).filter(
       (preset) => preset.ownerId === this.actor.identityId,
     );
+    const migrated = records.map((preset) => {
+      const setup = reusableRules(preset.setup);
+      return JSON.stringify(setup) === JSON.stringify(preset.setup) ? preset : { ...preset, setup };
+    });
+    const changed = migrated.filter((preset, index) => preset !== records[index]);
+    if (changed.length)
+      await this.store.set(
+        changed.map((preset) => ({ key: 'preset:' + preset.id, value: preset })),
+      );
+    return migrated;
   }
   savePreset(name: string, setup: Setup, id: string = crypto.randomUUID()) {
     return this.serial(async () => {
-      createGame(setup, this.actor, 'preset-validation');
+      createGame(
+        {
+          ...setup,
+          name: setup.name?.trim() || 'Game Night',
+          players: ['Preset validation'],
+          teams: [],
+          settings: { ...setup.settings, gameType: 'individual' },
+        },
+        this.actor,
+        'preset-validation',
+      );
       const preset: Preset = {
         id,
         name: name.trim(),
-        setup: structuredClone(setup),
+        setup: reusableRules(setup),
         ownerId: this.actor.identityId,
         updatedAt: new Date().toISOString(),
         cloud: false,
@@ -279,6 +303,80 @@ export class GameSessions {
       await this.store.set([{ key: 'preset:' + id, value: preset }]);
       this.notify();
       return preset;
+    });
+  }
+  async renamePreset(id: string, name: string) {
+    return this.serial(async () => {
+      const preset = (await this.presets()).find((item) => item.id === id);
+      ensure(preset, 'not_found', 'This Rule preset is not saved on this device.');
+      const cleaned = name.trim();
+      ensure(cleaned, 'invalid_name', 'Give this preset a name.');
+      const renamed = {
+        ...preset,
+        name: cleaned,
+        updatedAt: new Date().toISOString(),
+        cloud: false,
+      };
+      await this.store.set([{ key: 'preset:' + id, value: renamed }]);
+      this.notify();
+      return renamed;
+    });
+  }
+  async deletePreset(id: string) {
+    return this.serial(async () => {
+      const preset = (await this.presets()).find((item) => item.id === id);
+      ensure(preset, 'not_found', 'This Rule preset is not saved on this device.');
+      await this.store.remove('preset:' + id);
+      this.notify();
+    });
+  }
+  async savedPlayers() {
+    return (await this.store.list<SavedPlayer>('player:')).sort((left, right) =>
+      left.name.localeCompare(right.name),
+    );
+  }
+  savePlayer(name: string) {
+    return this.serial(async () => {
+      const cleaned = name.trim();
+      ensure(cleaned, 'invalid_name', 'Give this player a name.');
+      const players = await this.savedPlayers();
+      ensure(
+        !players.some((player) => player.name.toLocaleLowerCase() === cleaned.toLocaleLowerCase()),
+        'duplicate_player',
+        'A Saved player with that name already exists.',
+      );
+      const player = { id: crypto.randomUUID(), name: cleaned };
+      await this.store.set([{ key: 'player:' + player.id, value: player }]);
+      this.notify();
+      return player;
+    });
+  }
+  async renameSavedPlayer(id: string, name: string) {
+    return this.serial(async () => {
+      const player = (await this.savedPlayers()).find((item) => item.id === id);
+      ensure(player, 'not_found', 'This Saved player is not on this device.');
+      const cleaned = name.trim();
+      ensure(cleaned, 'invalid_name', 'Give this player a name.');
+      const players = await this.savedPlayers();
+      ensure(
+        !players.some(
+          (item) => item.id !== id && item.name.toLocaleLowerCase() === cleaned.toLocaleLowerCase(),
+        ),
+        'duplicate_player',
+        'A Saved player with that name already exists.',
+      );
+      const renamed = { ...player, name: cleaned };
+      await this.store.set([{ key: 'player:' + id, value: renamed }]);
+      this.notify();
+      return renamed;
+    });
+  }
+  async deleteSavedPlayer(id: string) {
+    return this.serial(async () => {
+      const player = (await this.savedPlayers()).find((item) => item.id === id);
+      ensure(player, 'not_found', 'This Saved player is not on this device.');
+      await this.store.remove('player:' + id);
+      this.notify();
     });
   }
   cachePreset(preset: Preset) {
@@ -371,6 +469,38 @@ function remapOperationIdentity(
   return operation.command.type === 'assign_member' && operation.command.identityId === previous
     ? { ...operation, command: { ...operation.command, identityId } }
     : operation;
+}
+
+function reusableRules(setup: Setup): Setup {
+  const format =
+    setup.settings?.scoringFormat ??
+    (setup.settings?.winRule === 'last_standing' ? 'life' : 'score');
+  const primary = setup.trackers?.[setup.primaryTrackerIndex ?? 0] ?? setup.trackers?.[0];
+  return {
+    players: [],
+    teams: [],
+    trackers: [
+      {
+        name: format === 'life' ? 'Lives' : 'Points',
+        startingValue: primary?.startingValue ?? (format === 'life' ? 20 : 0),
+      },
+    ],
+    primaryTrackerIndex: 0,
+    settings: {
+      scoringFormat: format,
+      winRule:
+        format === 'life'
+          ? 'last_standing'
+          : setup.settings?.winRule === 'low_score'
+            ? 'low_score'
+            : 'high_score',
+      target: setup.settings?.target,
+      targetMode: setup.settings?.targetMode,
+      threshold: format === 'life' ? 0 : setup.settings?.threshold,
+      rounds: setup.settings?.rounds ?? 'none',
+      plannedRounds: setup.settings?.plannedRounds ?? 5,
+    },
+  };
 }
 
 export function setupFromGame(game: Game): Setup {

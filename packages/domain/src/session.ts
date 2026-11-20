@@ -39,10 +39,24 @@ export function createGame(
     ...setup.settings,
     primaryTrackerId: trackers[setup.primaryTrackerIndex]!.id,
   });
+  const teams = setup.teams.map((name, index) => ({
+    id: `${gameId}:team:${index}`,
+    name,
+    status: 'active' as const,
+    submitterId: null,
+    joinedRound: 1,
+    eligible: true,
+    eliminated: false,
+  }));
   ensure(
     settings.gameType !== 'team' || setup.teams.length > 0,
     'missing_teams',
     'Add at least one team.',
+  );
+  ensure(
+    settings.gameType !== 'individual' || setup.players.length > 0,
+    'missing_players',
+    'Add at least one player.',
   );
   const game: Game = {
     id: gameId,
@@ -58,20 +72,15 @@ export function createGame(
       id: `${gameId}:player:${index}`,
       name,
       status: 'active',
-      teamId: null,
+      teamId:
+        settings.gameType === 'team'
+          ? (teams.find((team) => team.name === setup.teamAssignments[name])?.id ?? null)
+          : null,
       joinedRound: 1,
       eligible: true,
       eliminated: false,
     })),
-    teams: setup.teams.map((name, index) => ({
-      id: `${gameId}:team:${index}`,
-      name,
-      status: 'active',
-      submitterId: null,
-      joinedRound: 1,
-      eligible: true,
-      eliminated: false,
-    })),
+    teams,
     members: [{ identityId: host.identityId, role: 'host', playerId: null }],
     requests: [],
     rounds: [],

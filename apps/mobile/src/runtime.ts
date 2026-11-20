@@ -110,6 +110,15 @@ export async function openRuntime() {
       cloud: true,
     });
   }
+  async function deleteCloudPreset(preset: Preset) {
+    if (!client || !preset.cloud) return;
+    const {
+      data: { session },
+    } = await client.auth.getSession();
+    if (!session || session.user.is_anonymous) return;
+    const result = await client.from('presets').delete().eq('id', preset.id);
+    if (result.error) throw result.error;
+  }
   async function requestCode(email: string) {
     const session = await ensureOnlineIdentity();
     if (session.user.is_anonymous)
@@ -180,6 +189,7 @@ export async function openRuntime() {
     ensureOnlineIdentity,
     restoreCloud,
     saveCloudPreset,
+    deleteCloudPreset,
     requestCode,
     verifyCode,
     logOut,

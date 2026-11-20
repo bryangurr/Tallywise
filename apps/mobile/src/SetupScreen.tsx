@@ -1,216 +1,742 @@
-import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import type { Game, Setup, Settings } from '@tallywise/domain';
+import type { Preset, SavedPlayer } from '@tallywise/client';
 import type { Runtime } from './runtime';
-import { Button, Card, Choices, ErrorText, Field, integerInput, message, styles } from './ui';
+import {
+  Button,
+  Card,
+  Choices,
+  ErrorText,
+  Field,
+  integerInput,
+  message,
+  styles,
+  Toggle,
+} from './ui';
+
+type Step = 'name' | 'rules' | 'players';
+type RuleSetup = Pick<Setup, 'trackers' | 'primaryTrackerIndex' | 'settings'>;
+
+function localDate() {
+  const now = new Date();
+  return `${now.getMonth() + 1}/${now.getDate()}/${now.getFullYear()}`;
+}
+
+function gameName(label: string) {
+  return `${label} ${localDate()}`;
+}
+
+function initialRules(input?: Setup): RuleSetup {
+  const life =
+    input?.settings?.scoringFormat === 'life' || input?.settings?.winRule === 'last_standing';
+  const tracker = input?.trackers?.[input.primaryTrackerIndex ?? 0];
+  return {
+    trackers: [
+      { name: life ? 'Lives' : 'Points', startingValue: tracker?.startingValue ?? (life ? 20 : 0) },
+    ],
+    primaryTrackerIndex: 0,
+    settings: {
+      scoringFormat: life ? 'life' : 'score',
+      winRule: life
+        ? 'last_standing'
+        : input?.settings?.winRule === 'low_score'
+          ? 'low_score'
+          : 'high_score',
+      target: input?.settings?.target ?? 100,
+      threshold: 0,
+      rounds: input?.settings?.rounds ?? 'none',
+      plannedRounds: input?.settings?.plannedRounds ?? 5,
+    },
+  };
+}
+
+function equalRules(left: RuleSetup, right: RuleSetup) {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
 
 export function SetupScreen({
   runtime,
   initial,
   presetId,
+  presetName: initialPresetName,
+  startAt = 'name',
   onCreated,
   onBack,
 }: {
   runtime: Runtime;
   initial?: Setup;
   presetId?: string;
+  presetName?: string;
+  startAt?: Step;
   onCreated: (game: Game) => void;
   onBack: () => void;
 }) {
-  const [name, setName] = useState(initial?.name ?? 'Game night');
-  const [players, setPlayers] = useState(initial?.players?.join(', ') ?? 'Player 1, Player 2');
-  const [teams, setTeams] = useState(initial?.teams?.join(', ') ?? 'Team 1, Team 2');
+  const generatedDefault = gameName('Game Night');
+  const [step, setStep] = useState<Step>(presetId ? 'rules' : startAt);
+  const [name, setName] = useState(
+    presetId
+      ? ''
+      : initialPresetName && startAt === 'rules'
+        ? gameName(initialPresetName)
+        : generatedDefault,
+  );
+  const [nameIsGenerated, setNameIsGenerated] = useState(true);
   const [gameType, setGameType] = useState<Settings['gameType']>(
     initial?.settings?.gameType ?? 'individual',
   );
-  const [trackers, setTrackers] = useState(
-    (initial?.trackers ?? [{ name: 'Points', startingValue: 0 }]).map((tracker) => ({
-      name: tracker.name,
-      startingValue: String(tracker.startingValue ?? 0),
-    })),
+  const [rules, setRules] = useState<RuleSetup>(() => initialRules(initial));
+  const [baseline, setBaseline] = useState<RuleSetup>(() => initialRules(initial));
+  const [rulesDirty, setRulesDirty] = useState(false);
+  const [startingValue, setStartingValue] = useState(
+    String(initialRules(initial).trackers?.[0]?.startingValue ?? 0),
   );
-  const [primary, setPrimary] = useState(String(initial?.primaryTrackerIndex ?? 0));
-  const [winRule, setWinRule] = useState<Settings['winRule']>(
-    initial?.settings?.winRule ?? 'high_score',
+  const [roundCount, setRoundCount] = useState(String(initial?.settings?.plannedRounds ?? 5));
+  const [players, setPlayers] = useState<string[]>([]);
+  const [teams, setTeams] = useState<string[]>(['Team 1', 'Team 2']);
+  const [assignments, setAssignments] = useState<Record<string, string>>({});
+  const [savedPlayers, setSavedPlayers] = useState<SavedPlayer[]>([]);
+  const [presets, setPresets] = useState<Preset[]>([]);
+  const [presetName, setPresetName] = useState(initialPresetName ?? '');
+  const [modal, setModal] = useState<'presets' | 'save-preset' | 'players' | 'preset-name' | null>(
+    null,
   );
-  const [rounds, setRounds] = useState<Settings['rounds']>(initial?.settings?.rounds ?? 'none');
-  const [count, setCount] = useState(String(initial?.settings?.plannedRounds ?? 5));
-  const [target, setTarget] = useState(String(initial?.settings?.target ?? 100));
+  const [pickerTeam, setPickerTeam] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [newPlayer, setNewPlayer] = useState('');
+  const [saveNewPlayer, setSaveNewPlayer] = useState(true);
+  const [renameId, setRenameId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [presetNameValue, setPresetNameValue] = useState(initialPresetName ?? '');
   const [error, setError] = useState<string | null>(null);
-  const setup = (): Setup => ({
-    name,
-    players: players
-      .split(',')
-      .map((value) => value.trim())
-      .filter(Boolean),
-    teams:
-      gameType === 'team'
-        ? teams
-            .split(',')
-            .map((value) => value.trim())
-            .filter(Boolean)
-        : [],
-    trackers: trackers.map((tracker) => ({
-      name: tracker.name,
-      startingValue: integerInput(tracker.startingValue),
-    })),
-    primaryTrackerIndex: Number(primary),
-    settings: {
-      ...initial?.settings,
-      gameType,
-      winRule,
-      rounds,
-      plannedRounds: integerInput(count),
-      target: integerInput(target),
-    },
-  });
+  const life = rules.settings?.scoringFormat === 'life';
+  const currentPresetRules = useMemo(() => rules, [rules]);
+
+  async function refreshLists() {
+    const [playersSaved, rulePresets] = await Promise.all([
+      runtime.sessions.savedPlayers(),
+      runtime.sessions.presets(),
+    ]);
+    setSavedPlayers(playersSaved);
+    setPresets(rulePresets);
+  }
+  useEffect(() => {
+    void refreshLists().catch((caught) => setError(message(caught)));
+  }, [runtime]);
+
+  function buildSetup(): Setup {
+    return {
+      name: name.trim(),
+      players,
+      teams: gameType === 'team' ? teams : [],
+      teamAssignments: gameType === 'team' ? assignments : {},
+      ...rules,
+      trackers: [{ name: life ? 'Lives' : 'Points', startingValue: integerInput(startingValue) }],
+      settings: {
+        ...rules.settings,
+        gameType,
+        ...(rules.settings?.rounds === 'fixed' ? { plannedRounds: integerInput(roundCount) } : {}),
+      },
+    };
+  }
+
   async function perform(action: () => Promise<void>) {
     setError(null);
     try {
       await action();
-    } catch (error) {
-      setError(message(error));
+    } catch (caught) {
+      setError(message(caught));
     }
   }
+
+  function setRule(
+    key: 'winRule' | 'rounds',
+    value: 'high_score' | 'low_score' | 'none' | 'open_ended' | 'fixed',
+  ) {
+    setRulesDirty(true);
+    setRules((current) => ({ ...current, settings: { ...current.settings, [key]: value } }));
+  }
+
+  function addPlayerToGame(playerName: string, team = pickerTeam) {
+    const cleaned = playerName.trim();
+    if (!cleaned) return;
+    setPlayers((current) =>
+      current.some((name) => name.toLocaleLowerCase() === cleaned.toLocaleLowerCase())
+        ? current
+        : [...current, cleaned],
+    );
+    if (team) setAssignments((current) => ({ ...current, [cleaned]: team }));
+  }
+
+  function applyPreset(preset: Preset) {
+    const apply = () => {
+      const next = initialRules(preset.setup);
+      setRules(next);
+      setBaseline(next);
+      setRulesDirty(false);
+      setStartingValue(String(next.trackers?.[0]?.startingValue ?? 0));
+      setRoundCount(String(next.settings?.plannedRounds ?? 5));
+      if (nameIsGenerated || !name.trim()) {
+        setName(gameName(preset.name));
+        setNameIsGenerated(true);
+      }
+      setModal(null);
+    };
+    if (!rulesDirty && equalRules(currentPresetRules, baseline)) apply();
+    else
+      Alert.alert(
+        'Replace current rules?',
+        'Your rule changes will be replaced. Your game name and player choices will stay as they are.',
+        [
+          { text: 'Keep editing', style: 'cancel' },
+          { text: 'Load preset', onPress: apply },
+        ],
+      );
+  }
+
+  const ruleSummary = (preset: Preset) => {
+    const saved = initialRules(preset.setup);
+    const style = saved.settings?.scoringFormat === 'life' ? 'Life' : 'Score';
+    const round =
+      saved.settings?.rounds === 'none'
+        ? 'No rounds'
+        : saved.settings?.rounds === 'fixed'
+          ? `${saved.settings.plannedRounds ?? 5} rounds`
+          : 'Open-ended rounds';
+    return `${style} · ${round}`;
+  };
+
+  const pickerList = pickerTeam
+    ? savedPlayers.filter(
+        (player) => !players.includes(player.name) || assignments[player.name] !== pickerTeam,
+      )
+    : savedPlayers.filter((player) => !players.includes(player.name));
+
   return (
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Button title="‹ Back" secondary small onPress={onBack} />
-      <Text style={styles.label}>A good game starts here</Text>
-      <Text style={styles.title}>{presetId ? 'Edit your preset.' : 'Make room for play.'}</Text>
-      <Text style={styles.muted}>
-        No account, no fuss. Everything saves on this device as you play.
-      </Text>
-      <Card>
-        <Field label="Game name" value={name} onChangeText={setName} maxLength={80} />
-        <Choices
-          label="Who is scoring?"
-          options={[
-            { value: 'individual', label: 'Players' },
-            { value: 'team', label: 'Teams' },
-          ]}
-          value={gameType}
-          onChange={setGameType}
-        />
-        <Field
-          label="Players · separated by commas"
-          value={players}
-          onChangeText={setPlayers}
-          multiline
-        />
-        {gameType === 'team' && (
+    <>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <View style={styles.between}>
+          <Button
+            title="‹ Back"
+            secondary
+            small
+            onPress={() => {
+              if (presetId) return onBack();
+              if (step === 'players') setStep('rules');
+              else if (step === 'rules') setStep('name');
+              else onBack();
+            }}
+          />
+          <Text style={styles.label}>
+            {step === 'name' ? '1 of 3' : step === 'rules' ? '2 of 3' : '3 of 3'}
+          </Text>
+          {step === 'rules' && (
+            <Button title="Rule presets" secondary small onPress={() => setModal('presets')} />
+          )}
+        </View>
+        {step === 'name' ? (
           <>
-            <Field label="Teams · separated by commas" value={teams} onChangeText={setTeams} />
-            <Text style={styles.muted}>
-              Assign players and a score submitter to each team in game controls.
-            </Text>
+            <Text style={styles.heading}>Game name</Text>
+            <Field
+              label="Optional game name"
+              value={name}
+              onChangeText={(value) => {
+                setName(value);
+                setNameIsGenerated(value === generatedDefault);
+              }}
+              maxLength={80}
+            />
+            <Button title="Continue to rules →" onPress={() => setStep('rules')} />
+          </>
+        ) : step === 'rules' ? (
+          <>
+            <Text style={styles.heading}>{presetId ? 'Edit rule preset' : 'Table rules'}</Text>
+            <Card>
+              <Choices
+                label="Scoring style"
+                options={[
+                  { value: 'score', label: 'Score' },
+                  { value: 'life', label: 'Life' },
+                ]}
+                value={life ? 'life' : 'score'}
+                onChange={(format) => {
+                  const nextLife = format === 'life';
+                  setRulesDirty(true);
+                  setStartingValue(nextLife ? '20' : '0');
+                  setRules((current) => ({
+                    trackers: [
+                      { name: nextLife ? 'Lives' : 'Points', startingValue: nextLife ? 20 : 0 },
+                    ],
+                    primaryTrackerIndex: 0,
+                    settings: {
+                      ...current.settings,
+                      scoringFormat: format,
+                      winRule: nextLife ? 'last_standing' : 'high_score',
+                      threshold: 0,
+                    },
+                  }));
+                }}
+              />
+              {!life && (
+                <Choices
+                  label="Winning score"
+                  options={[
+                    { value: 'high_score', label: 'High score' },
+                    { value: 'low_score', label: 'Low score' },
+                  ]}
+                  value={rules.settings?.winRule === 'low_score' ? 'low_score' : 'high_score'}
+                  onChange={(value) => setRule('winRule', value)}
+                />
+              )}
+              <Field
+                label={life ? 'Starting lives' : 'Starting score'}
+                value={startingValue}
+                keyboardType="numbers-and-punctuation"
+                onChangeText={(value) => {
+                  setStartingValue(value);
+                  setRulesDirty(true);
+                }}
+              />
+              <Choices
+                label="Rounds"
+                options={[
+                  { value: 'none', label: 'No rounds' },
+                  { value: 'open_ended', label: 'Open-ended' },
+                  { value: 'fixed', label: 'Fixed count' },
+                ]}
+                value={rules.settings?.rounds ?? 'none'}
+                onChange={(value) => setRule('rounds', value)}
+              />
+              {rules.settings?.rounds === 'fixed' && (
+                <Field
+                  label="Number of rounds"
+                  value={roundCount}
+                  keyboardType="number-pad"
+                  onChangeText={(value) => {
+                    setRoundCount(value);
+                    setRulesDirty(true);
+                  }}
+                />
+              )}
+            </Card>
+            <Button
+              title="Save as a private preset"
+              secondary
+              onPress={() => {
+                setPresetNameValue(name.trim() || gameName('Game Night'));
+                setModal('save-preset');
+              }}
+            />
+            {presetId ? (
+              <Button
+                title="Save changes"
+                onPress={() =>
+                  perform(async () => {
+                    const saved = await runtime.sessions.savePreset(
+                      presetName || 'Rules',
+                      buildSetup(),
+                      presetId,
+                    );
+                    await runtime.saveCloudPreset(saved);
+                    onBack();
+                  })
+                }
+              />
+            ) : (
+              <Button title="Continue to players and teams →" onPress={() => setStep('players')} />
+            )}
+          </>
+        ) : (
+          <>
+            <Text style={styles.heading}>Players and teams</Text>
+            <Choices
+              label="Scoring for"
+              options={[
+                { value: 'individual', label: 'Individual players' },
+                { value: 'team', label: 'Teams' },
+              ]}
+              value={gameType}
+              onChange={(value) => setGameType(value)}
+            />
+            {gameType === 'individual' ? (
+              <>
+                <Text style={styles.muted}>
+                  Choose Saved players or add a new player. At least one player is needed to start.
+                </Text>
+                {players.map((player) => (
+                  <Card key={player}>
+                    <View style={styles.between}>
+                      <Text style={styles.body}>{player}</Text>
+                      <Button
+                        title="Remove"
+                        secondary
+                        small
+                        onPress={() =>
+                          setPlayers((current) => current.filter((item) => item !== player))
+                        }
+                      />
+                    </View>
+                  </Card>
+                ))}
+                <Button
+                  title="Choose Saved players"
+                  secondary
+                  onPress={() => {
+                    setPickerTeam(null);
+                    setSelected([]);
+                    setModal('players');
+                  }}
+                />
+                <Card>
+                  <Field label="New player name" value={newPlayer} onChangeText={setNewPlayer} />
+                  <Toggle
+                    label="Save to this phone"
+                    value={saveNewPlayer}
+                    onChange={setSaveNewPlayer}
+                  />
+                  <Button
+                    title="Add player"
+                    onPress={() =>
+                      perform(async () => {
+                        const cleaned = newPlayer.trim();
+                        if (!cleaned) throw new Error('Give this player a name.');
+                        addPlayerToGame(cleaned, null);
+                        if (saveNewPlayer) await runtime.sessions.savePlayer(cleaned);
+                        setNewPlayer('');
+                        await refreshLists();
+                      })
+                    }
+                  />
+                </Card>
+              </>
+            ) : (
+              <>
+                <Text style={styles.muted}>
+                  Teams can start without players. Add players to a team when useful.
+                </Text>
+                {teams.map((team, index) => (
+                  <Card key={`${team}-${index}`}>
+                    <Field
+                      label={`Team ${index + 1}`}
+                      value={team}
+                      onChangeText={(value) => {
+                        const previous = team;
+                        setTeams((current) =>
+                          current.map((item, i) => (i === index ? value : item)),
+                        );
+                        setAssignments((current) =>
+                          Object.fromEntries(
+                            Object.entries(current).map(([player, assigned]) => [
+                              player,
+                              assigned === previous ? value : assigned,
+                            ]),
+                          ),
+                        );
+                      }}
+                    />
+                    {players
+                      .filter((player) => assignments[player] === team)
+                      .map((player) => (
+                        <View key={player} style={styles.between}>
+                          <Text style={styles.muted}>{player}</Text>
+                          <Button
+                            title="Unassign"
+                            small
+                            secondary
+                            onPress={() =>
+                              setAssignments((current) => {
+                                const next = { ...current };
+                                delete next[player];
+                                return next;
+                              })
+                            }
+                          />
+                        </View>
+                      ))}
+                    <View style={styles.row}>
+                      <Button
+                        title="Add players"
+                        small
+                        secondary
+                        onPress={() => {
+                          setPickerTeam(team);
+                          setSelected([]);
+                          setModal('players');
+                        }}
+                      />
+                      {teams.length > 1 && (
+                        <Button
+                          title="Remove team"
+                          small
+                          danger
+                          onPress={() => {
+                            const assigned = players.filter(
+                              (player) => assignments[player] === team,
+                            );
+                            const remove = () => {
+                              setTeams((current) => current.filter((_, i) => i !== index));
+                              setAssignments((current) =>
+                                Object.fromEntries(
+                                  Object.entries(current).filter(
+                                    ([, assignedTeam]) => assignedTeam !== team,
+                                  ),
+                                ),
+                              );
+                            };
+                            if (assigned.length)
+                              Alert.alert(
+                                'Remove this team?',
+                                `${assigned.join(', ')} will stay in the game without a team.`,
+                                [
+                                  { text: 'Cancel', style: 'cancel' },
+                                  { text: 'Remove team', style: 'destructive', onPress: remove },
+                                ],
+                              );
+                            else remove();
+                          }}
+                        />
+                      )}
+                    </View>
+                  </Card>
+                ))}
+                <Button
+                  title="+ Add a team"
+                  secondary
+                  onPress={() => setTeams((current) => [...current, `Team ${current.length + 1}`])}
+                />
+                <Button
+                  title="Add a new player"
+                  secondary
+                  onPress={() => {
+                    setPickerTeam(null);
+                    setSelected([]);
+                    setModal('players');
+                  }}
+                />
+                {players
+                  .filter((player) => !assignments[player])
+                  .map((player) => (
+                    <Text key={player} style={styles.muted}>
+                      {player} · no team
+                    </Text>
+                  ))}
+                {players.length > 0 && (
+                  <Button
+                    title="Remove all players"
+                    small
+                    secondary
+                    onPress={() => {
+                      setPlayers([]);
+                      setAssignments({});
+                    }}
+                  />
+                )}
+              </>
+            )}
+            <Text style={styles.label}>Saved players on this phone</Text>
+            {!savedPlayers.length ? (
+              <Text style={styles.muted}>New players can be saved here when you add them.</Text>
+            ) : (
+              savedPlayers.map((player) => (
+                <View key={player.id} style={styles.between}>
+                  <Text style={styles.body}>{player.name}</Text>
+                  <View style={styles.row}>
+                    <Button
+                      title="Rename"
+                      small
+                      secondary
+                      onPress={() => {
+                        setRenameId(player.id);
+                        setRenameValue(player.name);
+                      }}
+                    />
+                    <Button
+                      title="Delete"
+                      small
+                      danger
+                      onPress={() =>
+                        Alert.alert(
+                          'Delete Saved player?',
+                          `${player.name} will be removed from this phone. Existing games keep their records.`,
+                          [
+                            { text: 'Cancel', style: 'cancel' },
+                            {
+                              text: 'Delete',
+                              style: 'destructive',
+                              onPress: () =>
+                                perform(async () => {
+                                  await runtime.sessions.deleteSavedPlayer(player.id);
+                                  await refreshLists();
+                                }),
+                            },
+                          ],
+                        )
+                      }
+                    />
+                  </View>
+                </View>
+              ))
+            )}
+            <ErrorText error={error} />
+            <Button
+              title="Start game →"
+              disabled={gameType === 'individual' && players.length === 0}
+              onPress={() =>
+                perform(async () => onCreated(await runtime.sessions.create(buildSetup())))
+              }
+            />
           </>
         )}
-      </Card>
-      <Card>
-        <Text style={styles.heading}>What are we counting?</Text>
-        {trackers.map((tracker, index) => (
-          <View key={index} style={{ gap: 10 }}>
-            <Field
-              label={`Tracker ${index + 1}`}
-              value={tracker.name}
-              onChangeText={(name) =>
-                setTrackers(trackers.map((item, i) => (i === index ? { ...item, name } : item)))
+        <ErrorText error={error} />
+      </ScrollView>
+
+      <Modal
+        visible={modal === 'presets'}
+        animationType="slide"
+        onRequestClose={() => setModal(null)}
+      >
+        <ScrollView contentContainerStyle={styles.content}>
+          <View style={styles.between}>
+            <Text style={styles.heading}>Rule presets</Text>
+            <Button title="Close" secondary small onPress={() => setModal(null)} />
+          </View>
+          {!presets.length ? (
+            <Text style={styles.muted}>No rule presets saved yet.</Text>
+          ) : (
+            presets.map((preset) => (
+              <Card key={preset.id}>
+                <Text style={styles.heading}>{preset.name}</Text>
+                <Text style={styles.muted}>{ruleSummary(preset)}</Text>
+                <Button title="Load rules" onPress={() => applyPreset(preset)} />
+              </Card>
+            ))
+          )}
+        </ScrollView>
+      </Modal>
+
+      <Modal
+        visible={modal === 'save-preset'}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setModal(null)}
+      >
+        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0006' }}>
+          <Card style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
+            <Text style={styles.heading}>Save Rule preset</Text>
+            <Field label="Preset name" value={presetNameValue} onChangeText={setPresetNameValue} />
+            <Button
+              title="Save preset"
+              onPress={() =>
+                perform(async () => {
+                  const preset = await runtime.sessions.savePreset(presetNameValue, buildSetup());
+                  await runtime.saveCloudPreset(preset);
+                  setPresetName(preset.name);
+                  await refreshLists();
+                  setModal(null);
+                  Alert.alert('Preset saved', `${preset.name} is ready to use.`);
+                })
               }
             />
-            <Field
-              label="Starting value"
-              value={tracker.startingValue}
-              keyboardType="numbers-and-punctuation"
-              onChangeText={(startingValue) =>
-                setTrackers(
-                  trackers.map((item, i) => (i === index ? { ...item, startingValue } : item)),
+            <Button title="Cancel" secondary onPress={() => setModal(null)} />
+          </Card>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={modal === 'players'}
+        animationType="slide"
+        onRequestClose={() => setModal(null)}
+      >
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <View style={styles.between}>
+            <Text style={styles.heading}>
+              {pickerTeam ? `Players for ${pickerTeam}` : 'Saved players'}
+            </Text>
+            <Button title="Done" secondary small onPress={() => setModal(null)} />
+          </View>
+          {!pickerList.length && <Text style={styles.muted}>No Saved players to choose yet.</Text>}
+          {pickerList.map((player) => (
+            <Pressable
+              key={player.id}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: selected.includes(player.name) }}
+              onPress={() =>
+                setSelected((current) =>
+                  current.includes(player.name)
+                    ? current.filter((name) => name !== player.name)
+                    : [...current, player.name],
                 )
               }
-            />
-          </View>
-        ))}
-        {trackers.length < 12 && (
+              style={[styles.between, { paddingVertical: 12 }]}
+            >
+              <Text style={styles.body}>
+                {selected.includes(player.name) ? '☑' : '□'} {player.name}
+              </Text>
+            </Pressable>
+          ))}
           <Button
-            title="+ Add a tracker"
-            secondary
-            onPress={() => setTrackers([...trackers, { name: '', startingValue: '0' }])}
+            title={pickerTeam ? 'Add selected to team' : 'Add selected players'}
+            onPress={() => {
+              selected.forEach((player) => addPlayerToGame(player));
+              setModal(null);
+            }}
           />
-        )}
-        {trackers.length > 1 && (
-          <Choices
-            label="Result tracker"
-            options={trackers.map((tracker, index) => ({
-              value: String(index),
-              label: tracker.name || `Tracker ${index + 1}`,
-            }))}
-            value={primary}
-            onChange={setPrimary}
-          />
-        )}
-      </Card>
-      <Card>
-        <Choices
-          label="How do you win?"
-          options={[
-            { value: 'high_score', label: 'High score' },
-            { value: 'low_score', label: 'Low score' },
-            { value: 'target', label: 'Target' },
-            { value: 'last_standing', label: 'Last standing' },
-          ]}
-          value={winRule}
-          onChange={setWinRule}
-        />
-        {winRule === 'target' && (
-          <Field
-            label="Target"
-            value={target}
-            onChangeText={setTarget}
-            keyboardType="numbers-and-punctuation"
-          />
-        )}
-        {winRule === 'last_standing' && (
-          <Text style={styles.muted}>
-            Use a life tracker with a starting value above zero. Elimination defaults to zero;
-            adjust it in game controls.
-          </Text>
-        )}
-        <Choices
-          label="Rounds"
-          options={[
-            { value: 'none', label: 'No rounds' },
-            { value: 'open_ended', label: 'Open-ended' },
-            { value: 'fixed', label: 'Fixed count' },
-          ]}
-          value={rounds}
-          onChange={setRounds}
-        />
-        {rounds === 'fixed' && (
-          <Field
-            label="Number of rounds"
-            value={count}
-            onChangeText={setCount}
-            keyboardType="number-pad"
-          />
-        )}
-      </Card>
-      <ErrorText error={error} />
-      {!presetId && (
-        <Button
-          title="Let’s play →"
-          onPress={() => perform(async () => onCreated(await runtime.sessions.create(setup())))}
-        />
-      )}
-      <Button
-        title={presetId ? 'Save preset changes' : 'Save as a private preset'}
-        secondary
-        onPress={() =>
-          perform(async () => {
-            const preset = await runtime.sessions.savePreset(name, setup(), presetId);
-            await runtime.saveCloudPreset(preset);
-            onBack();
-          })
-        }
-      />
-    </ScrollView>
+          <Card>
+            <Field label="New player name" value={newPlayer} onChangeText={setNewPlayer} />
+            <Toggle label="Save to this phone" value={saveNewPlayer} onChange={setSaveNewPlayer} />
+            <Button
+              title="Create and add player"
+              onPress={() =>
+                perform(async () => {
+                  const cleaned = newPlayer.trim();
+                  if (!cleaned) throw new Error('Give this player a name.');
+                  addPlayerToGame(cleaned);
+                  if (saveNewPlayer) await runtime.sessions.savePlayer(cleaned);
+                  setNewPlayer('');
+                  await refreshLists();
+                  setModal(null);
+                })
+              }
+            />
+            <ErrorText error={error} />
+          </Card>
+        </ScrollView>
+      </Modal>
+
+      <Modal
+        visible={Boolean(renameId)}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setRenameId(null)}
+      >
+        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0006' }}>
+          <Card style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
+            <Text style={styles.heading}>
+              {renameId?.startsWith('preset:') ? 'Rename Rule preset' : 'Rename Saved player'}
+            </Text>
+            <Field label="Name" value={renameValue} onChangeText={setRenameValue} />
+            <Button
+              title="Save name"
+              onPress={() =>
+                perform(async () => {
+                  if (renameId?.startsWith('preset:')) {
+                    const renamed = await runtime.sessions.renamePreset(
+                      renameId.slice(7),
+                      renameValue,
+                    );
+                    await runtime.saveCloudPreset(renamed);
+                    setPresetName(renamed.name);
+                  } else if (renameId)
+                    await runtime.sessions.renameSavedPlayer(renameId, renameValue);
+                  setRenameId(null);
+                  await refreshLists();
+                })
+              }
+            />
+            <Button title="Cancel" secondary onPress={() => setRenameId(null)} />
+          </Card>
+        </View>
+      </Modal>
+    </>
   );
 }

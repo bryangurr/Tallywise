@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, ScrollView, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  Modal,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import NetInfo from '@react-native-community/netinfo';
 import * as Linking from 'expo-linking';
@@ -9,7 +18,7 @@ import { SymbolView } from 'expo-symbols';
 import type { Game } from '@tallywise/domain';
 import { deriveLibraryView, type Preset, type SavedGame } from '@tallywise/client';
 import { openRuntime, type Runtime } from './runtime';
-import { Button, Card, colors, ErrorText, message, styles } from './ui';
+import { Button, Card, colors, ErrorText, Field, message, styles } from './ui';
 import { SetupScreen } from './SetupScreen';
 import { GameScreen } from './GameScreen';
 import { JoinScreen, invitationCode } from './JoinScreen';
@@ -22,6 +31,8 @@ export default function App() {
   const [gameId, setGameId] = useState<string | null>(null);
   const [setup, setSetup] = useState(false);
   const [editingPreset, setEditingPreset] = useState<Preset | undefined>();
+  const [setupInitial, setSetupInitial] = useState<Preset | undefined>();
+  const [setupStartAt, setSetupStartAt] = useState<'name' | 'rules'>('name');
   const [initialCode, setInitialCode] = useState('');
   const [online, setOnline] = useState(true);
   useEffect(() => {
@@ -71,6 +82,7 @@ export default function App() {
   const created = (game: Game) => {
     setSetup(false);
     setEditingPreset(undefined);
+    setSetupInitial(undefined);
     setGameId(game.id);
   };
   const main = !gameId && !setup;
@@ -78,22 +90,24 @@ export default function App() {
     <SafeAreaProvider>
       <SafeAreaView style={styles.page}>
         <StatusBar style="dark" />
-        <View
-          style={{
-            paddingHorizontal: 22,
-            paddingVertical: 14,
-            borderBottomWidth: 1,
-            borderColor: colors.line,
-          }}
-        >
-          <View style={styles.between}>
-            <Text
-              style={{ fontSize: 22, fontWeight: '800', letterSpacing: -0.8, color: colors.ink }}
-            >
-              tallywise
-            </Text>
+        {!setup && (
+          <View
+            style={{
+              paddingHorizontal: 22,
+              paddingVertical: 14,
+              borderBottomWidth: 1,
+              borderColor: colors.line,
+            }}
+          >
+            <View style={styles.between}>
+              <Text
+                style={{ fontSize: 22, fontWeight: '800', letterSpacing: -0.8, color: colors.ink }}
+              >
+                tallywise
+              </Text>
+            </View>
           </View>
-        </View>
+        )}
         {runtime && error && (
           <View style={{ paddingHorizontal: 22 }}>
             <ErrorText error={error} />
@@ -114,12 +128,15 @@ export default function App() {
         ) : setup ? (
           <SetupScreen
             runtime={runtime}
-            initial={editingPreset?.setup}
+            initial={editingPreset?.setup ?? setupInitial?.setup}
             presetId={editingPreset?.id}
+            presetName={editingPreset?.name ?? setupInitial?.name}
+            startAt={setupStartAt}
             onCreated={created}
             onBack={() => {
               setSetup(false);
               setEditingPreset(undefined);
+              setSetupInitial(undefined);
             }}
           />
         ) : tab === 'join' ? (
@@ -135,13 +152,25 @@ export default function App() {
           <Library
             runtime={runtime}
             presetsOnly={tab === 'presets'}
-            onStart={() => setSetup(true)}
+            onStart={() => {
+              setEditingPreset(undefined);
+              setSetupInitial(undefined);
+              setSetupStartAt('name');
+              setSetup(true);
+            }}
+            onStartPreset={(preset) => {
+              setEditingPreset(undefined);
+              setSetupInitial(preset);
+              setSetupStartAt('rules');
+              setSetup(true);
+            }}
             onOpen={setGameId}
             onEdit={(preset) => {
               setEditingPreset(preset);
+              setSetupInitial(undefined);
+              setSetupStartAt('rules');
               setSetup(true);
             }}
-            onCreated={created}
           />
         )}
         {main && runtime && (
@@ -213,22 +242,24 @@ function Library({
   runtime,
   presetsOnly,
   onStart,
+  onStartPreset,
   onOpen,
   onEdit,
-  onCreated,
 }: {
   runtime: Runtime;
   presetsOnly: boolean;
   onStart: () => void;
+  onStartPreset: (preset: Preset) => void;
   onOpen: (id: string) => void;
   onEdit: (preset: Preset) => void;
-  onCreated: (game: Game) => void;
 }) {
   const [games, setGames] = useState<SavedGame[]>([]);
   const [presets, setPresets] = useState<Preset[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [gameFilter, setGameFilter] = useState<'home' | 'ongoing' | 'past'>('home');
+  const [renamePreset, setRenamePreset] = useState<Preset | null>(null);
+  const [renameValue, setRenameValue] = useState('');
   useEffect(() => {
     const refresh = async () => {
       try {
@@ -257,8 +288,8 @@ function Library({
       <ErrorText error={error} />
       {presetsOnly ? (
         <>
-          <Text style={styles.heading}>Presets</Text>
-          <Text style={styles.muted}>Start a game from a saved rule preset or edit its rules.</Text>
+          <Text style={styles.heading}>Rule presets</Text>
+          <Text style={styles.muted}>Start a game with saved rules or edit a preset.</Text>
           <Button title="Start a game" onPress={onStart} />
         </>
       ) : gameFilter === 'home' ? (
@@ -300,7 +331,7 @@ function Library({
           ))}
         </>
       )}
-      {presetsOnly && <Text style={styles.heading}>Private presets</Text>}
+      {presetsOnly && <Text style={styles.heading}>Rule presets</Text>}
       {presetsOnly && !presets.length && (
         <Text style={styles.muted}>Save rules as a preset to reuse them in a future game.</Text>
       )}
@@ -309,25 +340,84 @@ function Library({
           <Card key={preset.id}>
             <Text style={styles.heading}>{preset.name}</Text>
             <Text style={styles.muted}>
-              {preset.setup.players?.length ?? 2} players · {preset.setup.trackers?.length ?? 1}{' '}
-              trackers
+              {preset.setup.settings?.scoringFormat === 'life' ? 'Life' : 'Score'} ·{' '}
+              {preset.setup.settings?.rounds === 'fixed'
+                ? `${preset.setup.settings.plannedRounds ?? 5} rounds`
+                : preset.setup.settings?.rounds === 'open_ended'
+                  ? 'Open-ended rounds'
+                  : 'No rounds'}
             </Text>
             <View style={styles.row}>
+              <Button title="Start game →" small onPress={() => onStartPreset(preset)} />
+              <Button title="Edit preset" small secondary onPress={() => onEdit(preset)} />
               <Button
-                title="Play again →"
+                title="Rename"
                 small
-                onPress={async () => {
-                  try {
-                    onCreated(await runtime.sessions.create(preset.setup));
-                  } catch (error) {
-                    setError(message(error));
-                  }
+                secondary
+                onPress={() => {
+                  setRenamePreset(preset);
+                  setRenameValue(preset.name);
                 }}
               />
-              <Button title="Edit preset" small secondary onPress={() => onEdit(preset)} />
+              <Button
+                title="Delete"
+                small
+                danger
+                onPress={() =>
+                  Alert.alert(
+                    'Delete Rule preset?',
+                    `${preset.name} will be removed from this device.`,
+                    [
+                      { text: 'Cancel', style: 'cancel' },
+                      {
+                        text: 'Delete',
+                        style: 'destructive',
+                        onPress: () =>
+                          void (async () => {
+                            try {
+                              await runtime.deleteCloudPreset(preset);
+                              await runtime.sessions.deletePreset(preset.id);
+                              setPresets(await runtime.sessions.presets());
+                            } catch (caught) {
+                              setError(message(caught));
+                            }
+                          })(),
+                      },
+                    ],
+                  )
+                }
+              />
             </View>
           </Card>
         ))}
+      <Modal
+        visible={Boolean(renamePreset)}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setRenamePreset(null)}
+      >
+        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0006' }}>
+          <Card style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
+            <Text style={styles.heading}>Rename Rule preset</Text>
+            <Field label="Preset name" value={renameValue} onChangeText={setRenameValue} />
+            <Button
+              title="Save name"
+              onPress={async () => {
+                try {
+                  if (!renamePreset) return;
+                  const saved = await runtime.sessions.renamePreset(renamePreset.id, renameValue);
+                  await runtime.saveCloudPreset(saved);
+                  setPresets(await runtime.sessions.presets());
+                  setRenamePreset(null);
+                } catch (caught) {
+                  setError(message(caught));
+                }
+              }}
+            />
+            <Button title="Cancel" secondary onPress={() => setRenamePreset(null)} />
+          </Card>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }

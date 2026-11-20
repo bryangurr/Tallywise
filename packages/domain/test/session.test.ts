@@ -15,6 +15,28 @@ const op = (command: unknown, id = crypto.randomUUID()) => ({
 });
 
 describe('GameSession operations', () => {
+  it('allows one-player individual games and empty team rosters while requiring one individual player', () => {
+    expect(createGame({ players: ['Ada'] }, host).players.map(({ name }) => name)).toEqual(['Ada']);
+    expect(
+      createGame({ players: [], teams: ['Team 1'], settings: { gameType: 'team' } }, host).players,
+    ).toEqual([]);
+    const assigned = createGame(
+      {
+        players: ['Ada'],
+        teams: ['Blue'],
+        teamAssignments: { Ada: 'Blue' },
+        settings: { gameType: 'team' },
+      },
+      host,
+    );
+    expect(assigned.players[0]?.teamId).toBe(assigned.teams[0]?.id);
+    expect(() => createGame({ players: [] }, host)).toThrow('Add at least one player.');
+  });
+
+  it('allows a cleared optional game name', () => {
+    expect(createGame({ name: '', players: ['Ada'] }, host).name).toBe('');
+  });
+
   it('starts locally, accepts signed changes, retains corrections, and requires host confirmation', () => {
     let game = createGame({ name: 'Game night', players: ['Ada', 'Lin'] }, host, 'game');
     const ada = game.players[0]!.id;

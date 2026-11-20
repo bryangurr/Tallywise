@@ -2,9 +2,11 @@ import { z } from 'zod';
 
 const id = z.string().min(1).max(160);
 const name = z.string().trim().min(1).max(80);
+const gameName = z.string().trim().max(80);
 const integer = z.number().int().min(-1_000_000_000).max(1_000_000_000);
 export const settingsSchema = z.object({
   gameType: z.enum(['individual', 'team']).default('individual'),
+  scoringFormat: z.enum(['score', 'life']).default('score'),
   primaryTrackerId: id,
   winRule: z.enum(['high_score', 'low_score', 'target', 'last_standing']).default('high_score'),
   target: integer.default(100),
@@ -20,9 +22,10 @@ export const settingsSchema = z.object({
 });
 export type Settings = z.infer<typeof settingsSchema>;
 export const setupSchema = z.object({
-  name: name.default('Game night'),
-  players: z.array(name).min(1).max(100).default(['Player 1', 'Player 2']),
+  name: gameName.default('Game night'),
+  players: z.array(name).max(100).default(['Player 1', 'Player 2']),
   teams: z.array(name).max(50).default([]),
+  teamAssignments: z.record(name, name).default({}),
   trackers: z
     .array(z.object({ name, startingValue: integer.default(0) }))
     .min(1)

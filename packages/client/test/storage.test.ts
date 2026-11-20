@@ -158,7 +158,7 @@ it('copies presets into independent sessions and unions guest and account librar
     trackers: [{ name: 'Life', startingValue: 20 }],
     players: ['Ada', 'Lin'],
   });
-  const game = await guest.create(preset.setup);
+  const game = await guest.create({ ...preset.setup, players: ['Ada', 'Lin'] });
   await guest.savePreset(
     'Life',
     { trackers: [{ name: 'Life', startingValue: 40 }], players: ['Ada', 'Lin'] },
@@ -196,4 +196,99 @@ it('preserves the local library when a signed-in account logs out to a guest ide
   expect((await sessions.resume(game.id)).game.hostId).toBe('new-anonymous-session');
   expect((await sessions.resume(game.id)).ownerId).toBe('new-anonymous-session');
   expect((await sessions.presets())[0]?.id).toBe(preset.id);
+});
+
+it('keeps Saved player changes separate from game rosters and enforces device name uniqueness', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const sessions = new GameSessions(store, { identityId: 'guest', deviceId: 'phone', epoch: 1 });
+  const saved = await sessions.savePlayer('Ada');
+  const game = await sessions.create({ players: [saved.name] });
+  await expect(sessions.savePlayer(' ada ')).rejects.toThrow(
+    'A Saved player with that name already exists.',
+  );
+  await expect(sessions.renameSavedPlayer(saved.id, ' ADA ')).resolves.toMatchObject({
+    name: 'ADA',
+  });
+  await sessions.deleteSavedPlayer(saved.id);
+
+  expect(await sessions.savedPlayers()).toEqual([]);
+  expect((await sessions.resume(game.id)).game.players[0]?.name).toBe('Ada');
+});
+
+it('keeps device Saved players when the account identity changes', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const sessions = new GameSessions(store, { identityId: 'guest', deviceId: 'phone', epoch: 1 });
+  const player = await sessions.savePlayer('Lin');
+  await sessions.migrateIdentity('account');
+
+  expect(await sessions.savedPlayers()).toEqual([player]);
+});
+
+it('migrates legacy presets to rule-only data and supports explicit rename and delete', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const sessions = new GameSessions(store, { identityId: 'guest', deviceId: 'phone', epoch: 1 });
+  const legacy = {
+    id: 'legacy',
+    name: 'Old game title',
+    setup: {
+      name: 'Old game title',
+      players: ['Old player'],
+      teams: ['Old team'],
+      trackers: [
+        { name: 'Coins', startingValue: 4 },
+        { name: 'Stars', startingValue: 30 },
+      ],
+      primaryTrackerIndex: 1,
+      settings: {
+        gameType: 'team' as const,
+        winRule: 'low_score' as const,
+        rounds: 'fixed' as const,
+        plannedRounds: 7,
+      },
+    },
+    ownerId: 'guest',
+    updatedAt: '2026-11-19T00:00:00.000Z',
+    cloud: false,
+  };
+  await store.set([{ key: 'preset:legacy', value: legacy }]);
+  const [migrated] = await sessions.presets();
+  expect(migrated?.setup).toMatchObject({
+    players: [],
+    teams: [],
+    trackers: [{ name: 'Points', startingValue: 30 }],
+    settings: { winRule: 'low_score', rounds: 'fixed', plannedRounds: 7 },
+  });
+  expect(migrated?.setup).not.toHaveProperty('name');
+  expect(migrated?.setup).not.toHaveProperty('teamAssignments');
+
+  await sessions.renamePreset('legacy', 'Low score rules');
+  expect((await sessions.presets())[0]?.name).toBe('Low score rules');
+  await sessions.deletePreset('legacy');
+  expect(await sessions.presets()).toEqual([]);
+});
+
+it('saves only reusable rules and leaves the source game setup and history untouched', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const sessions = new GameSessions(store, { identityId: 'guest', deviceId: 'phone', epoch: 1 });
+  const setup = {
+    name: 'Uno night',
+    players: ['Ada', 'Lin'],
+    trackers: [{ name: 'Lives', startingValue: 20 }],
+    settings: { scoringFormat: 'life' as const, winRule: 'last_standing' as const },
+  };
+  const game = await sessions.create(setup);
+  const preset = await sessions.savePreset('Uno', setup);
+  expect(preset.setup).toMatchObject({
+    players: [],
+    teams: [],
+    settings: { scoringFormat: 'life' },
+  });
+  expect((await sessions.resume(game.id)).game).toMatchObject({
+    name: 'Uno night',
+    players: [{ name: 'Ada' }, { name: 'Lin' }],
+  });
 });

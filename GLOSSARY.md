@@ -20,6 +20,10 @@ _Avoid_: active game
 A named integer quantity recorded for each player or team in a game, with a shared starting value.
 _Avoid_: score type
 
+**Scoring format**:
+The setup choice between Score, which ranks totals by high or low score, and Life, which eliminates players or teams at zero lives.
+_Avoid_: score style
+
 **Primary tracker**:
 The score tracker used to calculate a game's result.
 _Avoid_: main score
