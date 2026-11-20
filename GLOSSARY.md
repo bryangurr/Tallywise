@@ -4,13 +4,17 @@ Terms for casual tabletop games recorded and scored with Tallywise.
 
 ## Game structure
 
-**Game preset**:
-A reusable game setup whose player or team names, trackers, rounds, and win rule seed future games.
-_Avoid_: active game
+**Rule preset**:
+A reusable set of game rules, saved under its own name and applied while creating a game.
+_Avoid_: game setup
 
 **Game session**:
 One played game with its own participants, settings, scores, and result, created through quick setup or a preset.
 _Avoid_: preset
+
+**Ongoing game**:
+A game session that has not been finished; it remains ongoing while paused or while offline changes need review.
+_Avoid_: active game
 
 **Score tracker**:
 A named integer quantity recorded for each player or team in a game, with a shared starting value.
@@ -37,7 +41,7 @@ A game whose scores and results belong to teams.
 _Avoid_: mixed game
 
 **Team**:
-A group of players that shares scores and a result in a team game. Each player belongs to at most one team in a game.
+A scoring group with its own score and result in a team game; players may be assigned to it, and each player belongs to at most one team in a game.
 _Avoid_: squad
 
 **Team score submitter**:
@@ -49,6 +53,10 @@ _Avoid_: team scorer, scorekeeper
 **Player**:
 A named participant in a game, scored individually or assigned to one team, independent of their device or account.
 _Avoid_: device, account
+
+**Saved player**:
+A reusable person entry stored on a device and selectable as a participant in future games; saved player names are unique on that device.
+_Avoid_: player profile
 
 **View-only player**:
 A player who can see the leaderboard but cannot submit score changes.

@@ -42,6 +42,10 @@ An HTTPS join origin also configures iOS associated domains and Android verified
 
 For a hosted Supabase project, enable anonymous sign-ins and email OTP, configure SMTP, apply the migration, and deploy `game-api`. Set the email template to include `{{ .Token }}` so the app receives a one-time code rather than requiring a magic-link flow. Local emails are available in the Supabase mail viewer. The function validates bearer tokens with `Auth.getUser`; its gateway JWT check is disabled to support current Auth key types. Every request still requires an authenticated guest or account.
 
+## Production deployment
+
+GitHub Actions deploys the invitation site to Cloudflare Pages and database migrations plus Edge Functions to Supabase after each push to `main`. Configure the required Cloudflare and Supabase repository variables and secrets using [the deployment guide](docs/deployment.md). The Cloudflare Pages project must use Direct Upload for the workflow's Wrangler deployment.
+
 ## Data and synchronization
 
 All local session changes and their operation outbox commit together in SQLite. Original scores, pending revisions, rejections, superseded versions, result confirmations, and management events remain available. Presets are copied into independent sessions; team submitters are session-specific.
