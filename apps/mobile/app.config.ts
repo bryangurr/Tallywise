@@ -7,6 +7,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ...config,
     name: 'Tallywise',
     slug: 'tallywise',
+    ios: {
+      ...config.ios,
+      ...(host ? { associatedDomains: [`applinks:${host}`] } : {}),
+    },
     plugins: config.plugins ?? [],
     android: {
       ...config.android,
