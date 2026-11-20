@@ -59,6 +59,7 @@ it('requires explicit zeros, preserves Not played, and limits tied-leader tiebre
     { players: ['Ada', 'Lin', 'Kai'], settings: { rounds: 'fixed', plannedRounds: 2 } },
     host,
   );
+  expect(roundValue(game, game.players[1]!.id, game.settings.primaryTrackerId, 1)).toBeNull();
   game = score(game, 0, 10);
   expect(missingRoundScores(game)).toEqual([game.players[1]!.id, game.players[2]!.id]);
   expect(() => act(game, { type: 'advance' })).toThrow('primary round score');
