@@ -22,6 +22,20 @@ export interface GameRepository {
 }
 export class GameServer {
   constructor(private repository: GameRepository) {}
+  async invitation(code: string) {
+    const game = await this.repository.findInvitation(code.toUpperCase());
+    ensure(game?.shared, 'invalid_invitation', 'This invitation is no longer valid.');
+    return { name: game.name, joinPolicy: game.settings.joinPolicy };
+  }
+  async joinStatus(code: string, actor: Actor) {
+    const game = await this.repository.findInvitation(code.toUpperCase());
+    ensure(game?.shared, 'invalid_invitation', 'This invitation is no longer valid.');
+    if (canRead(game, actor.identityId)) return { status: 'joined' as const, game };
+    const request = game.requests.findLast((item) => item.identityId === actor.identityId);
+    if (request?.status === 'pending') return { status: 'waiting' as const, game: null };
+    if (request?.status === 'rejected') return { status: 'rejected' as const, game: null };
+    return { status: 'not_joined' as const, game: null };
+  }
   async fetch(gameId: string, actor: Actor) {
     const game = await this.load(gameId);
     ensure(canRead(game, actor.identityId), 'forbidden', 'You are not a member of this game.');
@@ -43,7 +57,7 @@ export class GameServer {
           {
             id: gameId + ':share',
             at: new Date().toISOString(),
-            command: { type: 'share', code: this.invitation() },
+            command: { type: 'share', code: this.newInvitationCode() },
           },
           { ...actor, epoch: existing.editor.epoch },
         );
@@ -56,7 +70,7 @@ export class GameServer {
       game = applyOperation(game, actor, {
         id: gameId + ':share',
         at: new Date().toISOString(),
-        command: { type: 'share', code: this.invitation() },
+        command: { type: 'share', code: this.newInvitationCode() },
       });
     ensure(
       await this.repository.commit(game, -1),
@@ -187,7 +201,7 @@ export class GameServer {
     }
     throw new Error('This game is busy. Try again.');
   }
-  private invitation() {
+  private newInvitationCode() {
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     return Array.from(
       crypto.getRandomValues(new Uint8Array(8)),

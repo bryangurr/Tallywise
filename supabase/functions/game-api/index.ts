@@ -7,6 +7,15 @@ const identifier = z.string().min(1).max(160);
 const device = { deviceId: identifier, epoch: z.number().int().min(1).default(1) };
 const schema = z.discriminatedUnion('action', [
   z.object({
+    action: z.literal('invitation'),
+    code: z.string().regex(/^[A-Z2-9]{6,12}$/),
+  }),
+  z.object({
+    action: z.literal('join_status'),
+    code: z.string().regex(/^[A-Z2-9]{6,12}$/),
+    ...device,
+  }),
+  z.object({
     action: z.literal('publish'),
     gameId: identifier,
     setup: z.unknown(),
@@ -91,6 +100,10 @@ Deno.serve(async (request) => {
     };
     const server = new GameServer(new SupabaseGameRepository(client));
     switch (body.action) {
+      case 'invitation':
+        return respond(await server.invitation(body.code));
+      case 'join_status':
+        return respond(await server.joinStatus(body.code, actor));
       case 'publish':
         return respond(
           await server.publish(body.gameId, body.setup, body.operations, actor, body.share),
