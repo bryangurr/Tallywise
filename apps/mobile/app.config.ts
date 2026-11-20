@@ -7,10 +7,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ...config,
     name: 'Tallywise',
     slug: 'tallywise',
-    plugins: [
-      ...(config.plugins ?? []),
-      ['expo-build-properties', { ios: { enableSceneSupport: true } }],
-    ],
+    plugins: config.plugins ?? [],
     android: {
       ...config.android,
       intentFilters: [

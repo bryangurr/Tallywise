@@ -28,6 +28,8 @@
     "deno": "^2.9.6",
     "minimatch": "^11.0.8",
     "prettier": "^3.10.1",
+    "react": "^19.3.0",
+    "react-native-svg": "^15.16.0",
     "supabase": "^3.1.0",
     "typescript": "~5.9.2",
     "vite": "^6.4.1",
