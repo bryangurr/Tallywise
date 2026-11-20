@@ -162,6 +162,16 @@ export async function openRuntime() {
     if (result.error) throw result.error;
     await finishAccountMerge();
   }
+  async function logOut() {
+    if (!client) throw new Error('Configure Supabase to sign out.');
+    const signedOut = await client.auth.signOut({ scope: 'local' });
+    if (signedOut.error) throw signedOut.error;
+    const guest = await client.auth.signInAnonymously();
+    if (guest.error) throw guest.error;
+    if (!guest.data.user) throw new Error('Guest sign-in could not be created.');
+    await sessions.migrateIdentity(guest.data.user.id);
+    await SecureStore.deleteItemAsync('tallywise.guestProof');
+  }
   return {
     sessions,
     store,
@@ -172,6 +182,7 @@ export async function openRuntime() {
     saveCloudPreset,
     requestCode,
     verifyCode,
+    logOut,
     finishAccountMerge,
   };
 }

@@ -85,6 +85,7 @@ Deno.serve(async (request) => {
     }
     const actor = {
       identityId: user.id,
+      isAnonymous: user.is_anonymous,
       deviceId: 'deviceId' in body ? body.deviceId : '',
       epoch: 'epoch' in body ? body.epoch : 1,
     };

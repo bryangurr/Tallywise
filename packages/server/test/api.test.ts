@@ -133,3 +133,70 @@ it('backs up a local game without exposing invitations and preserves state when 
   expect(shared.shared).toBe(true);
   expect(shared.players).toEqual(local.players);
 });
+
+it('requires an account to publish a shared game while guests can join and score', async () => {
+  const server = new GameServer(repository());
+  const anonymousHost = {
+    identityId: 'anonymous-host',
+    deviceId: 'phone',
+    epoch: 1,
+    isAnonymous: true,
+  };
+  const accountHost = { identityId: 'account-host', deviceId: 'host-phone', epoch: 1 };
+  await expect(server.publish('anonymous-shared', {}, [], anonymousHost)).rejects.toThrow(
+    'Sign in to host a shared game.',
+  );
+
+  const local = await server.publish('anonymous-local', {}, [], anonymousHost, false);
+  expect(local.shared).toBe(false);
+  await expect(server.publish(local.id, {}, [], anonymousHost)).rejects.toThrow(
+    'Sign in to host a shared game.',
+  );
+  await expect(
+    server.mutate(
+      local.id,
+      {
+        id: 'anonymous-share',
+        at: new Date().toISOString(),
+        command: { type: 'share', code: 'ABCDEFGH' },
+      },
+      anonymousHost,
+    ),
+  ).rejects.toThrow('Sign in to host a shared game.');
+
+  let game = await server.publish(
+    'account-shared',
+    { players: ['Ada'], settings: { scoringMode: 'direct', joinPolicy: 'open' } },
+    [],
+    accountHost,
+  );
+  const anonymousPlayer = {
+    identityId: 'anonymous-player',
+    deviceId: 'guest-phone',
+    epoch: 1,
+    isAnonymous: true,
+  };
+  const joined = await server.join(
+    game.invitation,
+    'Guest',
+    'player',
+    anonymousPlayer,
+    'guest-join',
+  );
+  game = joined.game!;
+  game = await server.mutate(
+    game.id,
+    {
+      id: 'guest-score',
+      at: new Date().toISOString(),
+      command: {
+        type: 'score',
+        subjectId: game.players.at(-1)!.id,
+        trackerId: game.settings.primaryTrackerId,
+        value: 7,
+      },
+    },
+    anonymousPlayer,
+  );
+  expect(leaderboard(game)[0]?.total).toBe(7);
+});

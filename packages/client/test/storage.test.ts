@@ -132,3 +132,23 @@ it('copies presets into independent sessions and unions guest and account librar
   );
   expect((await guest.resume(game.id)).game.hostId).toBe('account');
 });
+
+it('preserves the local library when a signed-in account logs out to a guest identity', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const sessions = new GameSessions(store, {
+    identityId: 'signed-in-account',
+    deviceId: 'phone',
+    epoch: 1,
+  });
+  const game = await sessions.create({ name: 'Local game', players: ['Ada'] });
+  const preset = await sessions.savePreset('Local rules', {});
+
+  await sessions.migrateIdentity('new-anonymous-session');
+
+  expect((await sessions.list()).map((record) => record.game.name)).toEqual(['Local game']);
+  expect((await sessions.presets()).map((item) => item.name)).toEqual(['Local rules']);
+  expect((await sessions.resume(game.id)).game.hostId).toBe('new-anonymous-session');
+  expect((await sessions.resume(game.id)).ownerId).toBe('new-anonymous-session');
+  expect((await sessions.presets())[0]?.id).toBe(preset.id);
+});
