@@ -3,7 +3,13 @@ import { ScrollView, Text } from 'react-native';
 import type { Runtime } from './runtime';
 import { Button, Card, ErrorText, Field, message, styles } from './ui';
 
-export function AccountScreen({ runtime }: { runtime: Runtime }) {
+export function AccountScreen({
+  runtime,
+  onSignedIn,
+}: {
+  runtime: Runtime;
+  onSignedIn?: () => void;
+}) {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
@@ -76,6 +82,7 @@ export function AccountScreen({ runtime }: { runtime: Runtime }) {
                     run(async () => {
                       await runtime.verifyCode(email.trim(), code.trim());
                       setSignedIn(email);
+                      onSignedIn?.();
                     })
                   }
                 />

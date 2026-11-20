@@ -1,7 +1,6 @@
 # Require signed-in accounts to host shared games
 
-Status: ready-for-agent
-Labels: ready-for-agent
+Status: complete
 Depends on: 01-expo-sdk-58.md
 
 ## Scope
@@ -15,3 +14,7 @@ Implement stories 96–101 in `.scratch/game-experience-refresh/spec.md` and upd
 - Logout leaves all local library data intact; signed-in account merge/restore remains available.
 - ADR-0005 records the new host requirement and account-free join/local-game behavior.
 - API and persistence tests cover account-only publish, anonymous join/scoring, logout preservation, and merge/restore behavior.
+
+## Comments
+
+- Implementation and final review fixes completed in commit `ef1c7be` (shared-game sign-in continuation, header visibility, timestamp collection, and glossary terminology).
