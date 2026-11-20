@@ -13,11 +13,14 @@ import {
   type Setup,
 } from '@tallywise/domain';
 import type { Store } from './storage.ts';
+import { earliestGameActivity, latestGameActivity } from './library.ts';
 
 export interface SavedGame {
   game: Game;
   base: Game;
   setup: Setup;
+  createdAt?: string;
+  lastActivityAt?: string;
   queue: Operation[];
   reviewQueue?: Operation[];
   cloud?: boolean;
@@ -68,9 +71,25 @@ export class GameSessions {
     return next;
   }
   async list() {
-    return (await this.store.list<SavedGame>('game:')).filter(
+    const records = (await this.store.list<SavedGame>('game:')).filter(
       (record) => record.ownerId === this.actor.identityId,
     );
+    const migrationTime = new Date().toISOString();
+    const migrated = records.map((record) => {
+      // Older saves have no creation timestamp; use their earliest known activity or this read time.
+      const createdAt = record.createdAt ?? earliestGameActivity(record.game) ?? migrationTime;
+      const lastActivityAt = record.lastActivityAt ?? latestGameActivity(record.game) ?? createdAt;
+      return record.createdAt && record.lastActivityAt
+        ? record
+        : { ...record, createdAt, lastActivityAt };
+    });
+    const changed = migrated.filter((record, index) => record !== records[index]);
+    if (changed.length) {
+      await this.store.set(
+        changed.map((record) => ({ key: 'game:' + record.game.id, value: record })),
+      );
+    }
+    return migrated;
   }
   async resume(id: string) {
     const record = await this.store.get<SavedGame>('game:' + id);
@@ -84,10 +103,13 @@ export class GameSessions {
   create(setup: Setup) {
     return this.serial(async () => {
       const game = createGame(setup, this.actor);
+      const createdAt = new Date().toISOString();
       await this.save({
         game,
         base: game,
         setup: structuredClone(setup),
+        createdAt,
+        lastActivityAt: createdAt,
         queue: [],
         ownerId: this.actor.identityId,
         syncError: null,
@@ -323,7 +345,20 @@ export class GameSessions {
     });
   }
   private async save(record: SavedGame) {
-    await this.store.set([{ key: 'game:' + record.game.id, value: record }]);
+    const createdAt =
+      record.createdAt ?? earliestGameActivity(record.game) ?? new Date().toISOString();
+    const latestActivityAt = latestGameActivity(record.game);
+    const lastActivityAt =
+      latestActivityAt &&
+      (!record.lastActivityAt || Date.parse(latestActivityAt) > Date.parse(record.lastActivityAt))
+        ? latestActivityAt
+        : (record.lastActivityAt ?? createdAt);
+    await this.store.set([
+      {
+        key: 'game:' + record.game.id,
+        value: { ...record, createdAt, lastActivityAt },
+      },
+    ]);
     this.notify();
   }
 }

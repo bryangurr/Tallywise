@@ -4,8 +4,10 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import NetInfo from '@react-native-community/netinfo';
 import * as Linking from 'expo-linking';
 import { StatusBar } from 'expo-status-bar';
+import { GlassView } from 'expo-glass-effect';
+import { SymbolView } from 'expo-symbols';
 import type { Game } from '@tallywise/domain';
-import type { Preset, SavedGame } from '@tallywise/client';
+import { deriveLibraryView, type Preset, type SavedGame } from '@tallywise/client';
 import { openRuntime, type Runtime } from './runtime';
 import { Button, Card, colors, ErrorText, message, styles } from './ui';
 import { SetupScreen } from './SetupScreen';
@@ -88,10 +90,7 @@ export default function App() {
             <Text
               style={{ fontSize: 22, fontWeight: '800', letterSpacing: -0.8, color: colors.ink }}
             >
-              tallywise<Text style={{ color: '#C17C4C' }}> ✳</Text>
-            </Text>
-            <Text style={styles.label}>
-              {online ? 'Made for game night' : 'Offline · saved locally'}
+              tallywise
             </Text>
           </View>
         </View>
@@ -146,7 +145,9 @@ export default function App() {
           />
         )}
         {main && runtime && (
-          <View
+          <GlassView
+            glassEffectStyle="regular"
+            tintColor={colors.paper}
             style={{
               flexDirection: 'row',
               borderTopWidth: 1,
@@ -154,12 +155,30 @@ export default function App() {
               paddingVertical: 8,
             }}
           >
-            {[
-              { id: 'home', label: 'My games', icon: '◫' },
-              { id: 'presets', label: 'Presets', icon: '▤' },
-              { id: 'join', label: 'Join', icon: '⊞' },
-              { id: 'account', label: 'Account', icon: '◉' },
-            ].map((item) => (
+            {(
+              [
+                {
+                  id: 'home',
+                  label: 'My games',
+                  icon: { ios: 'gamecontroller.fill', android: 'sports_esports' },
+                },
+                {
+                  id: 'presets',
+                  label: 'Presets',
+                  icon: { ios: 'bookmark', android: 'bookmarks' },
+                },
+                {
+                  id: 'join',
+                  label: 'Join',
+                  icon: { ios: 'qrcode.viewfinder', android: 'qr_code_scanner' },
+                },
+                {
+                  id: 'account',
+                  label: 'Account',
+                  icon: { ios: 'person.crop.circle', android: 'account_circle' },
+                },
+              ] as const
+            ).map((item) => (
               <Pressable
                 accessibilityRole="tab"
                 accessibilityState={{ selected: tab === item.id }}
@@ -167,9 +186,11 @@ export default function App() {
                 onPress={() => setTab(item.id)}
                 style={{ flex: 1, alignItems: 'center', paddingVertical: 8, gap: 3 }}
               >
-                <Text style={{ fontSize: 22, color: tab === item.id ? colors.ink : colors.muted }}>
-                  {item.icon}
-                </Text>
+                <SymbolView
+                  name={item.icon}
+                  size={22}
+                  tintColor={tab === item.id ? colors.ink : colors.muted}
+                />
                 <Text
                   style={{
                     fontSize: 11,
@@ -181,7 +202,7 @@ export default function App() {
                 </Text>
               </Pressable>
             ))}
-          </View>
+          </GlassView>
         )}
       </SafeAreaView>
     </SafeAreaProvider>
@@ -206,13 +227,17 @@ function Library({
   const [games, setGames] = useState<SavedGame[]>([]);
   const [presets, setPresets] = useState<Preset[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [gameFilter, setGameFilter] = useState<'home' | 'ongoing' | 'past'>('home');
   useEffect(() => {
     const refresh = async () => {
       try {
-        setGames((await runtime.sessions.list()).reverse());
+        setGames(await runtime.sessions.list());
         setPresets(await runtime.sessions.presets());
       } catch (error) {
         setError(message(error));
+      } finally {
+        setLoaded(true);
       }
     };
     void refresh();
@@ -220,93 +245,106 @@ function Library({
       void refresh();
     });
   }, [runtime]);
+  const library = deriveLibraryView(games, !loaded);
+  const visibleGames =
+    gameFilter === 'past'
+      ? library.past
+      : gameFilter === 'ongoing'
+        ? library.ongoing
+        : library.homeOngoing;
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      <Text style={styles.label}>
-        {presetsOnly ? 'Your tried-and-true setups' : 'Less counting. More playing.'}
-      </Text>
-      <Text style={styles.title}>
-        {presetsOnly ? 'Ready for a rematch.' : 'Good company.\nGreat games.'}
-      </Text>
-      <Text style={styles.muted}>
-        {presetsOnly
-          ? 'Private presets make your next game quick. Each new game gets its own copy.'
-          : 'A little friendly competition, with every point in its place.'}
-      </Text>
       <ErrorText error={error} />
-      <Card style={{ backgroundColor: colors.ink, borderColor: colors.ink, padding: 24 }}>
-        <Text style={[styles.label, { color: '#BACBBC' }]}>Your next game night</Text>
-        <Text style={[styles.heading, { color: colors.white, fontSize: 27 }]}>
-          Pull up a chair.
-        </Text>
-        <Text style={[styles.muted, { color: '#D1D9CF' }]}>
-          Start with two players and a score, or make it your own.
-        </Text>
-        <Button title="+ Start a game" secondary onPress={onStart} />
-      </Card>
-      {!presetsOnly && (
+      {presetsOnly ? (
         <>
-          <View style={styles.between}>
-            <Text style={styles.heading}>Your table</Text>
-            <Text style={styles.muted}>{games.length} saved</Text>
-          </View>
-          {!games.length && (
-            <Card>
-              <Text style={styles.heading}>A clean scoresheet.</Text>
-              <Text style={styles.muted}>
-                Your games save automatically. Start one above and pick it up here anytime.
-              </Text>
-            </Card>
+          <Text style={styles.heading}>Presets</Text>
+          <Text style={styles.muted}>Start a game from a saved rule preset or edit its rules.</Text>
+          <Button title="Start a game" onPress={onStart} />
+        </>
+      ) : gameFilter === 'home' ? (
+        <>
+          <Text style={styles.heading}>My games</Text>
+          <Button title="Start a game" onPress={onStart} />
+          <Text style={styles.heading}>Ongoing</Text>
+          {library.state === 'loading' ? (
+            <View style={{ paddingVertical: 18 }}>
+              <ActivityIndicator color={colors.ink} />
+            </View>
+          ) : library.state === 'empty' ? (
+            <Text style={styles.muted}>No games are happening right now.</Text>
+          ) : (
+            visibleGames.map((record) => (
+              <GameCard key={record.game.id} record={record} onOpen={onOpen} />
+            ))
           )}
-          {games.map(({ game }) => (
-            <Pressable key={game.id} accessibilityRole="button" onPress={() => onOpen(game.id)}>
-              <Card>
-                <View style={styles.between}>
-                  <Text style={[styles.heading, { flex: 1 }]}>{game.name}</Text>
-                  <Text style={styles.body}>↗</Text>
-                </View>
-                <Text style={styles.muted}>
-                  {game.settings.gameType === 'team'
-                    ? game.teams.length + ' teams'
-                    : game.players.length + ' players'}{' '}
-                  ·{' '}
-                  {game.lifecycle === 'confirmed' ? 'Finished' : game.paused ? 'Paused' : 'In play'}{' '}
-                  · {game.shared ? 'Shared' : 'Local'}
-                </Text>
-              </Card>
-            </Pressable>
+          {library.hasMoreOngoing && (
+            <Button
+              title="See all ongoing"
+              small
+              secondary
+              onPress={() => setGameFilter('ongoing')}
+            />
+          )}
+          {library.past.length > 0 && (
+            <Button title="Past games" small secondary onPress={() => setGameFilter('past')} />
+          )}
+        </>
+      ) : (
+        <>
+          <Button title="‹ My games" small secondary onPress={() => setGameFilter('home')} />
+          <Text style={styles.heading}>
+            {gameFilter === 'past' ? 'Past games' : 'Ongoing games'}
+          </Text>
+          {visibleGames.map((record) => (
+            <GameCard key={record.game.id} record={record} onOpen={onOpen} />
           ))}
         </>
       )}
-      <Text style={styles.heading}>Private presets</Text>
-      {!presets.length && (
-        <Text style={styles.muted}>
-          Save a setup before or during play to make the next game easier.
-        </Text>
+      {presetsOnly && <Text style={styles.heading}>Private presets</Text>}
+      {presetsOnly && !presets.length && (
+        <Text style={styles.muted}>Save rules as a preset to reuse them in a future game.</Text>
       )}
-      {presets.map((preset) => (
-        <Card key={preset.id}>
-          <Text style={styles.heading}>{preset.name}</Text>
-          <Text style={styles.muted}>
-            {preset.setup.players?.length ?? 2} players · {preset.setup.trackers?.length ?? 1}{' '}
-            trackers
-          </Text>
-          <View style={styles.row}>
-            <Button
-              title="Play again →"
-              small
-              onPress={async () => {
-                try {
-                  onCreated(await runtime.sessions.create(preset.setup));
-                } catch (error) {
-                  setError(message(error));
-                }
-              }}
-            />
-            <Button title="Edit preset" small secondary onPress={() => onEdit(preset)} />
-          </View>
-        </Card>
-      ))}
+      {presetsOnly &&
+        presets.map((preset) => (
+          <Card key={preset.id}>
+            <Text style={styles.heading}>{preset.name}</Text>
+            <Text style={styles.muted}>
+              {preset.setup.players?.length ?? 2} players · {preset.setup.trackers?.length ?? 1}{' '}
+              trackers
+            </Text>
+            <View style={styles.row}>
+              <Button
+                title="Play again →"
+                small
+                onPress={async () => {
+                  try {
+                    onCreated(await runtime.sessions.create(preset.setup));
+                  } catch (error) {
+                    setError(message(error));
+                  }
+                }}
+              />
+              <Button title="Edit preset" small secondary onPress={() => onEdit(preset)} />
+            </View>
+          </Card>
+        ))}
     </ScrollView>
+  );
+}
+
+function GameCard({ record, onOpen }: { record: SavedGame; onOpen: (id: string) => void }) {
+  const { game } = record;
+  const count = game.settings.gameType === 'team' ? game.teams.length : game.players.length;
+  const noun = game.settings.gameType === 'team' ? 'team' : 'player';
+  return (
+    <Pressable accessibilityRole="button" onPress={() => onOpen(game.id)}>
+      <Card>
+        <Text style={styles.heading}>{game.name}</Text>
+        <Text style={styles.muted}>
+          {count} {noun}
+          {count === 1 ? '' : 's'}
+        </Text>
+      </Card>
+    </Pressable>
   );
 }

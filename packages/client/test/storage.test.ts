@@ -63,6 +63,51 @@ it('resumes scores and a durable outbox after restart without replaying an opera
   expect((await sessions.resume(game.id)).queue).toHaveLength(1);
 });
 
+it('persists activity timestamps and migrates older saved games without losing them', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'guest', deviceId: 'phone', epoch: 1 };
+  const sessions = new GameSessions(store, actor);
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime('2026-11-19T21:00:00Z');
+    const game = await sessions.create({ name: 'New game', players: ['Ada'] });
+    const created = await sessions.resume(game.id);
+    expect(created.createdAt).toBe('2026-11-19T21:00:00.000Z');
+    expect(created.lastActivityAt).toBe(created.createdAt);
+    vi.setSystemTime('2026-11-19T21:01:00Z');
+    await sessions.dispatch(game.id, { type: 'pause', paused: true });
+    expect((await sessions.resume(game.id)).lastActivityAt).toBe('2026-11-19T21:01:00.000Z');
+  } finally {
+    vi.useRealTimers();
+  }
+
+  const oldGame = createGame({ name: 'Old saved game', players: ['Lin'] }, actor, 'old-game');
+  await store.set([
+    {
+      key: 'game:old-game',
+      value: {
+        game: oldGame,
+        base: oldGame,
+        setup: { name: oldGame.name, players: ['Lin'] },
+        queue: [],
+        ownerId: actor.identityId,
+        syncError: null,
+      },
+    },
+  ]);
+
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime('2026-11-19T22:00:00Z');
+  const migrated = await sessions.list();
+  vi.useRealTimers();
+  expect(migrated.map(({ game: saved }) => saved.name)).toContain('Old saved game');
+  expect(await sessions.resume('old-game')).toMatchObject({
+    createdAt: '2026-11-19T22:00:00.000Z',
+    lastActivityAt: '2026-11-19T22:00:00.000Z',
+  });
+});
+
 it('keeps a newer unsynced preset when an older cloud response arrives', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   try {
