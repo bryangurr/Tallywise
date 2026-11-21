@@ -124,7 +124,7 @@ function renderGame() {
         const pending = game.scores.some(
           (score) => score.subjectId === row.id && score.status === 'pending',
         );
-        return `<section class="card score-row"><div class="between"><h2>${escapeHtml(row.name)}</h2><strong class="total">${row.total}</strong></div>${pending ? '<p class="pending">Score awaiting host approval</p>' : ''}${canScore ? `<form class="score-form" data-subject="${escapeHtml(row.id)}"><label>Score change<input name="value" inputmode="numeric" pattern="-?[0-9]+" required placeholder="e.g. 5 or -2"></label><div class="quick-adjustments">${[-10, -5, -1, 1, 5, 10].map((change) => `<button type="button" data-adjust="${change}" class="${change < 0 ? 'negative' : ''}">${change > 0 ? '+' : ''}${change}</button>`).join('')}</div><button type="submit">Submit score</button></form>` : ''}</section>`;
+        return `<section class="card score-row"><div class="between"><h2>${escapeHtml(row.name)}</h2><strong class="total">${row.total}</strong></div>${pending ? '<p class="pending">Score awaiting host approval</p>' : ''}${canScore ? `<form class="score-form" data-subject="${escapeHtml(row.id)}"><label>Score change<input name="value" inputmode="numeric" pattern="-?[0-9]+" required placeholder="e.g. 5 or -2"></label><button type="button" data-sign class="sign-control">+ Positive</button><div class="quick-adjustments">${[-10, -5, -1, 1, 5, 10].map((change) => `<button type="button" data-adjust="${change}" class="${change < 0 ? 'negative' : ''}">${change > 0 ? '+' : ''}${change}</button>`).join('')}</div><button type="submit">Submit score</button></form>` : ''}</section>`;
       })
       .join('');
     const pending = game.scores.filter((score) => score.status === 'pending');
@@ -162,10 +162,24 @@ async function refreshStatus() {
 }
 
 root.addEventListener('click', async (event) => {
+  const signControl = event.target.closest('[data-sign]');
+  if (signControl) {
+    const input = signControl.closest('form')?.elements.namedItem('value');
+    if (input) {
+      input.value = input.value.startsWith('-')
+        ? input.value.slice(1)
+        : `-${input.value.replace(/^\+/, '')}`;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    return;
+  }
   const adjustment = event.target.closest('[data-adjust]');
   if (adjustment) {
     const input = adjustment.closest('form')?.elements.namedItem('value');
-    if (input) input.value = String((Number(input.value) || 0) + Number(adjustment.dataset.adjust));
+    if (input) {
+      input.value = String((Number(input.value) || 0) + Number(adjustment.dataset.adjust));
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
     return;
   }
   const reviewButton = event.target.closest('[data-review]');
@@ -212,6 +226,15 @@ root.addEventListener('click', async (event) => {
     state.tab = 'score';
     render();
   }
+});
+root.addEventListener('input', (event) => {
+  const input = event.target;
+  if (input.name !== 'value') return;
+  const signControl = input.closest('form')?.querySelector('[data-sign]');
+  if (!signControl) return;
+  const negative = input.value.startsWith('-');
+  signControl.classList.toggle('negative', negative);
+  signControl.textContent = negative ? '− Negative' : '+ Positive';
 });
 root.addEventListener('submit', async (event) => {
   event.preventDefault();

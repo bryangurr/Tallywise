@@ -390,6 +390,24 @@ function PlayerControls({
       Alert.alert('Could not save name', message(error));
     }
   };
+  const confirmDelete = () =>
+    Alert.alert(
+      'Delete player?',
+      `${name.trim() || player.name}'s scores will be permanently deleted from this game. This cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            void saveName(name)
+              .then(() => dispatch({ type: 'remove_player', playerId: player.id }))
+              .then(() => setOpen(false))
+              .catch((error) => Alert.alert('Could not delete player', message(error)));
+          },
+        },
+      ],
+    );
   useEffect(() => {
     if (!open || name.trim() === savedName.current || !name.trim()) return;
     saveTimer.current = setTimeout(() => {
@@ -473,17 +491,30 @@ function PlayerControls({
               />
             </Pressable>
             <Text style={styles.heading}>Edit player</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Done"
-              onPress={() => void close()}
-            >
-              <SymbolView
-                name={{ ios: 'checkmark', android: 'check' }}
-                size={22}
-                tintColor={colors.ink}
-              />
-            </Pressable>
+            <View style={styles.row}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Delete ${name || player.name}`}
+                onPress={confirmDelete}
+              >
+                <SymbolView
+                  name={{ ios: 'trash', android: 'delete' }}
+                  size={22}
+                  tintColor={colors.red}
+                />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Done"
+                onPress={() => void close()}
+              >
+                <SymbolView
+                  name={{ ios: 'checkmark', android: 'check' }}
+                  size={22}
+                  tintColor={colors.ink}
+                />
+              </Pressable>
+            </View>
           </View>
           <View style={styles.content}>
             <Field label="Player name" value={name} onChangeText={setName} maxLength={80} />
@@ -498,36 +529,6 @@ function PlayerControls({
                 void dispatch({ type: 'player', playerId: player.id, status });
               }}
             />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Delete ${player.name}`}
-              onPress={() =>
-                Alert.alert(
-                  'Delete player?',
-                  `${name.trim() || player.name}'s scores will be permanently deleted from this game. This cannot be undone.`,
-                  [
-                    { text: 'Cancel', style: 'cancel' },
-                    {
-                      text: 'Delete',
-                      style: 'destructive',
-                      onPress: () => {
-                        void saveName(name)
-                          .then(() => dispatch({ type: 'remove_player', playerId: player.id }))
-                          .then(() => setOpen(false))
-                          .catch((error) => Alert.alert('Could not delete player', message(error)));
-                      },
-                    },
-                  ],
-                )
-              }
-              style={{ alignSelf: 'flex-end', padding: 10 }}
-            >
-              <SymbolView
-                name={{ ios: 'trash', android: 'delete' }}
-                size={23}
-                tintColor={colors.red}
-              />
-            </Pressable>
           </View>
         </SafeAreaView>
       </Modal>

@@ -21,20 +21,16 @@ export const settingsSchema = z.object({
   allowSelfNaming: z.boolean().default(false),
 });
 export type Settings = z.infer<typeof settingsSchema>;
-const settingsPatchSchema = z.object({
-  primaryTrackerId: id.optional(),
-  scoringFormat: settingsSchema.shape.scoringFormat.unwrap().optional(),
-  winRule: settingsSchema.shape.winRule.unwrap().optional(),
-  target: settingsSchema.shape.target.unwrap().optional(),
-  targetMode: settingsSchema.shape.targetMode.unwrap().optional(),
-  threshold: settingsSchema.shape.threshold.unwrap().optional(),
-  allowRestoration: settingsSchema.shape.allowRestoration.unwrap().optional(),
-  plannedRounds: settingsSchema.shape.plannedRounds.unwrap().optional(),
-  joinPolicy: settingsSchema.shape.joinPolicy.unwrap().optional(),
-  scoringMode: settingsSchema.shape.scoringMode.unwrap().optional(),
-  allowOlderEdits: settingsSchema.shape.allowOlderEdits.unwrap().optional(),
-  allowSelfNaming: settingsSchema.shape.allowSelfNaming.unwrap().optional(),
-});
+type SettingsPatch = Partial<Omit<Settings, 'gameType' | 'rounds'>>;
+const settingsPatchShape = Object.fromEntries(
+  Object.entries(settingsSchema.omit({ gameType: true, rounds: true }).shape).map(
+    ([field, schema]) => [
+      field,
+      (schema instanceof z.ZodDefault ? schema.unwrap() : schema).optional(),
+    ],
+  ),
+) as z.ZodRawShape;
+const settingsPatchSchema = z.object(settingsPatchShape) as z.ZodType<SettingsPatch, SettingsPatch>;
 export const setupSchema = z.object({
   name: gameName.default('Game night'),
   players: z.array(name).max(100).default(['Player 1', 'Player 2']),
