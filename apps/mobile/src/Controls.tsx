@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Modal, Pressable, SafeAreaView, Text, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import {
@@ -363,13 +363,42 @@ function PlayerControls({
 }) {
   const [name, setName] = useState(player.name);
   const [open, setOpen] = useState(false);
+  const savedName = useRef(player.name);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveQueue = useRef<Promise<void>>(Promise.resolve());
+  const saveName = (value: string) => {
+    const next = value.trim();
+    if (!next || next === savedName.current) return saveQueue.current;
+    savedName.current = next;
+    saveQueue.current = saveQueue.current
+      .catch(() => {})
+      .then(async () => {
+        await dispatch({ type: 'player', playerId: player.id, name: next });
+      })
+      .catch((error) => {
+        if (savedName.current === next) savedName.current = player.name;
+        throw error;
+      });
+    return saveQueue.current;
+  };
+  const close = async () => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    try {
+      await saveName(name);
+      setOpen(false);
+    } catch (error) {
+      Alert.alert('Could not save name', message(error));
+    }
+  };
   useEffect(() => {
-    if (!open || name.trim() === player.name || !name.trim()) return;
-    const timer = setTimeout(() => {
-      void dispatch({ type: 'player', playerId: player.id, name: name.trim() });
+    if (!open || name.trim() === savedName.current || !name.trim()) return;
+    saveTimer.current = setTimeout(() => {
+      void saveName(name).catch((error) => Alert.alert('Could not save name', message(error)));
     }, 350);
-    return () => clearTimeout(timer);
-  }, [dispatch, name, open, player.id, player.name]);
+    return () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+    };
+  }, [name, open, player.name]);
   return (
     <Card style={{ gap: 12, padding: 14 }}>
       <View style={styles.between}>
@@ -379,6 +408,7 @@ function PlayerControls({
           accessibilityLabel={`Edit ${player.name}`}
           onPress={() => {
             setName(player.name);
+            savedName.current = player.name;
             setOpen(true);
           }}
           hitSlop={10}
@@ -426,15 +456,15 @@ function PlayerControls({
         animationType="slide"
         presentationStyle="pageSheet"
         allowSwipeDismissal
-        onRequestClose={() => setOpen(false)}
+        onRequestClose={() => void close()}
       >
         <SafeAreaView style={styles.page}>
-          <SheetHandle onDismiss={() => setOpen(false)} />
+          <SheetHandle onDismiss={() => void close()} />
           <View style={[styles.between, { padding: 22 }]}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Close editor"
-              onPress={() => setOpen(false)}
+              onPress={() => void close()}
             >
               <SymbolView
                 name={{ ios: 'xmark', android: 'close' }}
@@ -446,7 +476,7 @@ function PlayerControls({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Done"
-              onPress={() => setOpen(false)}
+              onPress={() => void close()}
             >
               <SymbolView
                 name={{ ios: 'checkmark', android: 'check' }}
@@ -481,7 +511,8 @@ function PlayerControls({
                       text: 'Delete',
                       style: 'destructive',
                       onPress: () => {
-                        void dispatch({ type: 'remove_player', playerId: player.id })
+                        void saveName(name)
+                          .then(() => dispatch({ type: 'remove_player', playerId: player.id }))
                           .then(() => setOpen(false))
                           .catch((error) => Alert.alert('Could not delete player', message(error)));
                       },

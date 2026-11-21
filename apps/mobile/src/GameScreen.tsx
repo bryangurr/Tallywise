@@ -21,6 +21,7 @@ import {
   leaderboard,
   missingRoundScores,
   roundValue,
+  scoreHistory,
   subjects,
   type Command,
   type Game,
@@ -432,7 +433,7 @@ export function GameScreen({
           stickyHeaderIndices={[0]}
         >
           <View style={[styles.between, { backgroundColor: colors.paper, paddingVertical: 8 }]}>
-            <Button title="‹ My games" small secondary onPress={onBack} />
+            <Button title="‹ My Games" small secondary onPress={onBack} />
             <View style={[styles.row, { flexWrap: 'nowrap' }]}>
               <Pressable
                 accessibilityRole="button"
@@ -1138,41 +1139,17 @@ function HistoryGrid({
   const list = subjects(game);
   const primary = game.settings.primaryTrackerId;
   const tracker = game.trackers.find((item) => item.id === primary);
-  const active = game.scores.filter(
-    (score) => score.trackerId === primary && score.status === 'confirmed',
-  );
-  const totals = new Map(list.map((subject) => [subject.id, tracker?.startingValue ?? 0]));
+  const history = scoreHistory(game, primary);
   const rounds = game.rounds;
   const valueFor = (subjectId: string, roundNumber: number) =>
     roundValue(game, subjectId, primary, roundNumber);
-  const orderedByRound = (roundNumber: number | null) =>
-    Object.fromEntries(
-      list.map((subject) => [
-        subject.id,
-        active
-          .filter((score) => score.subjectId === subject.id && score.round === roundNumber)
-          .sort(
-            (a, b) => sequenceTime(a).localeCompare(sequenceTime(b)) || a.id.localeCompare(b.id),
-          ),
-      ]),
-    ) as Record<string, Score[]>;
-  const sequenceTime = (score: Score) => {
-    let origin = score;
-    while (origin.replacesId) {
-      const replaced = game.scores.find((item) => item.id === origin.replacesId);
-      if (!replaced) break;
-      origin = replaced;
-    }
-    return origin.at;
-  };
-  const renderSequence = (scoresBySubject: Record<string, Score[]>, key: string) => {
-    const length = Math.max(0, ...Object.values(scoresBySubject).map((scores) => scores.length));
-    return Array.from({ length }, (_, index) => (
+  const renderSequence = (group: (typeof history.groups)[number], key: string) =>
+    Array.from({ length: group.rowCount }, (_, index) => (
       <View key={`${key}:${index}`} style={styles.row}>
         <Text style={[styles.muted, { width: 92 }]}>{index + 1}</Text>
         {list.map((subject) => {
-          const score = scoresBySubject[subject.id]?.[index];
-          if (!score)
+          const entry = group.columns[subject.id]?.[index];
+          if (!entry)
             return (
               <View
                 key={subject.id}
@@ -1185,26 +1162,23 @@ function HistoryGrid({
                 }}
               />
             );
-          const total = (totals.get(subject.id) ?? 0) + score.value;
-          totals.set(subject.id, total);
           return (
             <Pressable
               key={subject.id}
               accessibilityRole="button"
-              onPress={() => onInspect(score)}
+              onPress={() => onInspect(entry.score)}
               style={{ width: 136, padding: 10, borderLeftWidth: 1, borderColor: colors.line }}
             >
               <Text style={styles.body}>
-                {score.value >= 0 ? '+' : ''}
-                {score.value}
+                {entry.change >= 0 ? '+' : ''}
+                {entry.change}
               </Text>
-              <Text style={styles.muted}>= {total}</Text>
+              <Text style={styles.muted}>= {entry.total}</Text>
             </Pressable>
           );
         })}
       </View>
     ));
-  };
   return (
     <Card style={{ paddingHorizontal: 12 }}>
       <ScrollView
@@ -1246,14 +1220,17 @@ function HistoryGrid({
                       Round {round.number}
                       {round.kind === 'tiebreak' ? ' · Tiebreak' : ''}
                     </Text>
-                    {renderSequence(orderedByRound(round.number), `round:${round.number}`)}
+                    {renderSequence(
+                      history.groups.find((group) => group.round === round.number)!,
+                      `round:${round.number}`,
+                    )}
                   </View>
                 ))
-              : renderSequence(orderedByRound(null), 'all')}
+              : renderSequence(history.groups[0]!, 'all')}
             <View style={styles.row}>
               <Text style={[styles.label, { width: 92 }]}>Total</Text>
               {list.map((subject) => {
-                const total = totals.get(subject.id) ?? tracker?.startingValue ?? 0;
+                const total = history.totals[subject.id] ?? tracker?.startingValue ?? 0;
                 return (
                   <View
                     key={subject.id}
@@ -1275,7 +1252,9 @@ function HistoryGrid({
       {game.scores.some((score) => score.status === 'pending') && (
         <Text style={styles.label}>Pending proposals are excluded from running totals.</Text>
       )}
-      {!active.length && <Text style={styles.muted}>Score changes will appear here.</Text>}
+      {!history.groups.some((group) => group.rowCount) && (
+        <Text style={styles.muted}>Score changes will appear here.</Text>
+      )}
       {game.scores
         .filter((score) => score.status === 'pending')
         .map((score) => (

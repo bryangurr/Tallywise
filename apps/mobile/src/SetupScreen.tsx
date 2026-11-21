@@ -8,10 +8,12 @@ import {
   Button,
   Card,
   Choices,
+  colors,
   ErrorText,
   Field,
   integerInput,
   message,
+  SheetHandle,
   styles,
   Toggle,
 } from './ui';
@@ -108,7 +110,9 @@ export function SetupScreen({
   const [saveNewPlayer, setSaveNewPlayer] = useState(true);
   const [renameId, setRenameId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [renameNameStart, setRenameNameStart] = useState('');
   const [presetNameValue, setPresetNameValue] = useState(initialPresetName ?? '');
+  const [presetNameStart, setPresetNameStart] = useState(initialPresetName ?? '');
   const [error, setError] = useState<string | null>(null);
   const life = rules.settings?.scoringFormat === 'life';
   const currentPresetRules = useMemo(() => rules, [rules]);
@@ -212,6 +216,59 @@ export function SetupScreen({
         (player) => !players.includes(player.name) || assignments[player.name] !== pickerTeam,
       )
     : savedPlayers.filter((player) => !players.includes(player.name));
+  const savePreset = () =>
+    perform(async () => {
+      const preset = await runtime.sessions.savePreset(presetNameValue, buildSetup());
+      await runtime.saveCloudPreset(preset);
+      setPresetName(preset.name);
+      await refreshLists();
+      setModal(null);
+      Alert.alert('Preset saved', `${preset.name} is ready to use.`);
+    });
+  const saveRename = () =>
+    perform(async () => {
+      if (renameId?.startsWith('preset:')) {
+        const renamed = await runtime.sessions.renamePreset(renameId.slice(7), renameValue);
+        await runtime.saveCloudPreset(renamed);
+        setPresetName(renamed.name);
+      } else if (renameId) await runtime.sessions.renameSavedPlayer(renameId, renameValue);
+      setRenameId(null);
+      await refreshLists();
+    });
+  const selectSavedPlayers = () => {
+    selected.forEach((player) => addPlayerToGame(player));
+    setModal(null);
+  };
+  const closeRename = () => {
+    if (renameValue.trim() === renameNameStart.trim()) {
+      setRenameId(null);
+      return;
+    }
+    Alert.alert('Discard name change?', 'Your unsaved name change will be lost.', [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: () => setRenameId(null) },
+    ]);
+  };
+  const closeSavePreset = () => {
+    if (presetNameValue.trim() === presetNameStart.trim()) {
+      setModal(null);
+      return;
+    }
+    Alert.alert('Discard preset?', 'Your unsaved Rule preset will be lost.', [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: () => setModal(null) },
+    ]);
+  };
+  const closePlayerPicker = () => {
+    if (!selected.length && !newPlayer.trim()) {
+      setModal(null);
+      return;
+    }
+    Alert.alert('Discard changes?', 'Your player selection has not been added yet.', [
+      { text: 'Keep selecting', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: () => setModal(null) },
+    ]);
+  };
 
   return (
     <>
@@ -378,6 +435,7 @@ export function SetupScreen({
               secondary
               onPress={() => {
                 setPresetNameValue(name.trim() || gameName('Game Night'));
+                setPresetNameStart(name.trim() || gameName('Game Night'));
                 setModal('save-preset');
               }}
             />
@@ -602,6 +660,7 @@ export function SetupScreen({
                       onPress={() => {
                         setRenameId(player.id);
                         setRenameValue(player.name);
+                        setRenameNameStart(player.name);
                       }}
                     />
                     <Button
@@ -647,8 +706,11 @@ export function SetupScreen({
       <Modal
         visible={modal === 'presets'}
         animationType="slide"
+        presentationStyle="pageSheet"
+        allowSwipeDismissal
         onRequestClose={() => setModal(null)}
       >
+        <SheetHandle onDismiss={() => setModal(null)} />
         <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.between}>
             <Text style={styles.heading}>Rule presets</Text>
@@ -672,26 +734,39 @@ export function SetupScreen({
         visible={modal === 'save-preset'}
         animationType="slide"
         transparent
-        onRequestClose={() => setModal(null)}
+        onRequestClose={closeSavePreset}
       >
         <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0006' }}>
           <Card style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
+            <SheetHandle onDismiss={closeSavePreset} />
+            <View style={styles.between}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Cancel"
+                onPress={closeSavePreset}
+              >
+                <SymbolView
+                  name={{ ios: 'xmark', android: 'close' }}
+                  size={22}
+                  tintColor={colors.ink}
+                />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Save preset"
+                onPress={savePreset}
+              >
+                <SymbolView
+                  name={{ ios: 'checkmark', android: 'check' }}
+                  size={22}
+                  tintColor={colors.ink}
+                />
+              </Pressable>
+            </View>
             <Text style={styles.heading}>Save Rule preset</Text>
             <Field label="Preset name" value={presetNameValue} onChangeText={setPresetNameValue} />
-            <Button
-              title="Save preset"
-              onPress={() =>
-                perform(async () => {
-                  const preset = await runtime.sessions.savePreset(presetNameValue, buildSetup());
-                  await runtime.saveCloudPreset(preset);
-                  setPresetName(preset.name);
-                  await refreshLists();
-                  setModal(null);
-                  Alert.alert('Preset saved', `${preset.name} is ready to use.`);
-                })
-              }
-            />
-            <Button title="Cancel" secondary onPress={() => setModal(null)} />
+            <Button title="Save preset" onPress={savePreset} />
+            <Button title="Cancel" secondary onPress={closeSavePreset} />
           </Card>
         </View>
       </Modal>
@@ -699,14 +774,38 @@ export function SetupScreen({
       <Modal
         visible={modal === 'players'}
         animationType="slide"
-        onRequestClose={() => setModal(null)}
+        presentationStyle="pageSheet"
+        allowSwipeDismissal
+        onRequestClose={closePlayerPicker}
       >
+        <SheetHandle onDismiss={closePlayerPicker} />
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.between}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Cancel player selection"
+              onPress={closePlayerPicker}
+            >
+              <SymbolView
+                name={{ ios: 'xmark', android: 'close' }}
+                size={22}
+                tintColor={colors.ink}
+              />
+            </Pressable>
             <Text style={styles.heading}>
               {pickerTeam ? `Players for ${pickerTeam}` : 'Saved players'}
             </Text>
-            <Button title="Done" secondary small onPress={() => setModal(null)} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add selected players"
+              onPress={selectSavedPlayers}
+            >
+              <SymbolView
+                name={{ ios: 'checkmark', android: 'check' }}
+                size={22}
+                tintColor={colors.ink}
+              />
+            </Pressable>
           </View>
           {!pickerList.length && <Text style={styles.muted}>No Saved players to choose yet.</Text>}
           {pickerList.map((player) => (
@@ -723,17 +822,24 @@ export function SetupScreen({
               }
               style={[styles.between, { paddingVertical: 12 }]}
             >
-              <Text style={styles.body}>
-                {selected.includes(player.name) ? '☑' : '□'} {player.name}
-              </Text>
+              <View style={styles.row}>
+                <SymbolView
+                  name={{
+                    ios: selected.includes(player.name) ? 'checkmark.square.fill' : 'square',
+                    android: selected.includes(player.name)
+                      ? 'check_box'
+                      : 'check_box_outline_blank',
+                  }}
+                  size={21}
+                  tintColor={colors.ink}
+                />
+                <Text style={styles.body}>{player.name}</Text>
+              </View>
             </Pressable>
           ))}
           <Button
             title={pickerTeam ? 'Add selected to team' : 'Add selected players'}
-            onPress={() => {
-              selected.forEach((player) => addPlayerToGame(player));
-              setModal(null);
-            }}
+            onPress={selectSavedPlayers}
           />
           <Card>
             <Field label="New player name" value={newPlayer} onChangeText={setNewPlayer} />
@@ -761,33 +867,41 @@ export function SetupScreen({
         visible={Boolean(renameId)}
         animationType="slide"
         transparent
-        onRequestClose={() => setRenameId(null)}
+        onRequestClose={closeRename}
       >
         <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0006' }}>
           <Card style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
+            <SheetHandle onDismiss={closeRename} />
+            <View style={styles.between}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Cancel edit"
+                onPress={closeRename}
+              >
+                <SymbolView
+                  name={{ ios: 'xmark', android: 'close' }}
+                  size={22}
+                  tintColor={colors.ink}
+                />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Save name"
+                onPress={saveRename}
+              >
+                <SymbolView
+                  name={{ ios: 'checkmark', android: 'check' }}
+                  size={22}
+                  tintColor={colors.ink}
+                />
+              </Pressable>
+            </View>
             <Text style={styles.heading}>
               {renameId?.startsWith('preset:') ? 'Rename Rule preset' : 'Rename Saved player'}
             </Text>
             <Field label="Name" value={renameValue} onChangeText={setRenameValue} />
-            <Button
-              title="Save name"
-              onPress={() =>
-                perform(async () => {
-                  if (renameId?.startsWith('preset:')) {
-                    const renamed = await runtime.sessions.renamePreset(
-                      renameId.slice(7),
-                      renameValue,
-                    );
-                    await runtime.saveCloudPreset(renamed);
-                    setPresetName(renamed.name);
-                  } else if (renameId)
-                    await runtime.sessions.renameSavedPlayer(renameId, renameValue);
-                  setRenameId(null);
-                  await refreshLists();
-                })
-              }
-            />
-            <Button title="Cancel" secondary onPress={() => setRenameId(null)} />
+            <Button title="Save name" onPress={saveRename} />
+            <Button title="Cancel" secondary onPress={closeRename} />
           </Card>
         </View>
       </Modal>

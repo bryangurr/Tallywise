@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
+import { scoreHistory } from '@tallywise/domain/history';
 import {
-  browserHistory,
   browserRows,
   canBrowserScore,
   cleanInvitationCode,
@@ -81,31 +81,22 @@ function renderGame() {
   if (podium) {
     content = `<section class="card"><h2>Leaderboard</h2><ol class="leaderboard">${rows.map((row, index) => `<li><span>${index + 1}. ${escapeHtml(row.name)}</span><strong>${row.total}</strong></li>`).join('')}</ol></section>`;
   } else if (history) {
-    const entries = browserHistory(game).filter(
-      (score) => score.status === 'confirmed' && score.trackerId === game.settings.primaryTrackerId,
-    );
+    const history = scoreHistory(game);
     const subjects = game.settings.gameType === 'team' ? game.teams : game.players;
-    const rounds = game.rounds.length ? game.rounds : [{ number: null, kind: 'regular' }];
-    const sections = rounds
-      .map((round) => {
-        const bySubject = subjects.map((subject) =>
-          entries
-            .filter((score) => score.subjectId === subject.id && score.round === round.number)
-            .sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)),
-        );
-        const count = Math.max(0, ...bySubject.map((scores) => scores.length));
-        const label = round.number
-          ? `<h3>Round ${round.number}${round.kind === 'tiebreak' ? ' · Tiebreak' : ''}</h3>`
+    const sections = history.groups
+      .map((group) => {
+        const label = group.round
+          ? `<h3>Round ${group.round}${group.kind === 'tiebreak' ? ' · Tiebreak' : ''}</h3>`
           : '';
         const names = `<div class="history-row">${subjects.map((subject) => `<strong>${escapeHtml(subject.name)}</strong>`).join('')}</div>`;
         const rows = Array.from(
-          { length: count },
+          { length: group.rowCount },
           (_, index) =>
-            `<div class="history-row">${bySubject
-              .map((scores) => {
-                const score = scores[index];
-                return score
-                  ? `<div><span>${score.value >= 0 ? '+' : ''}${score.value}</span><small>= ${score.total}</small></div>`
+            `<div class="history-row">${subjects
+              .map((subject) => {
+                const entry = group.columns[subject.id]?.[index];
+                return entry
+                  ? `<div><span>${entry.change >= 0 ? '+' : ''}${entry.change}</span><small>= ${entry.total}</small></div>`
                   : '<div></div>';
               })
               .join('')}</div>`,
@@ -113,9 +104,19 @@ function renderGame() {
         return `${label}${names}${rows}`;
       })
       .join('');
-    const totals = browserRows(game);
-    const totalRow = `<div class="history-row">${subjects.map((subject) => `<strong>${totals.find((row) => row.id === subject.id)?.total ?? 0}</strong>`).join('')}</div>`;
-    content = `<section class="card"><h2>Score history</h2>${entries.length ? `<div class="history-grid" style="--history-columns:${subjects.length}">${sections}<div class="history-row"><strong>Current total</strong></div>${totalRow}</div>` : '<p class="muted">No scores yet.</p>'}</section>`;
+    const totalRow = `<div class="history-row">${subjects.map((subject) => `<strong>${history.totals[subject.id] ?? 0}</strong>`).join('')}</div>`;
+    const pending = game.scores.filter(
+      (score) => score.trackerId === game.settings.primaryTrackerId && score.status === 'pending',
+    );
+    const pendingRows = pending.length
+      ? `<h3>Pending proposals</h3><ul class="history">${pending
+          .map((score) => {
+            const subject = subjects.find((item) => item.id === score.subjectId);
+            return `<li><span>${escapeHtml(subject?.name || 'Player')}</span><strong>${score.value >= 0 ? '+' : ''}${score.value}</strong><small>Awaiting approval</small></li>`;
+          })
+          .join('')}</ul>`
+      : '';
+    content = `<section class="card"><h2>Score history</h2>${history.groups.some((group) => group.rowCount) ? `<div class="history-grid" style="--history-columns:${subjects.length}">${sections}<div class="history-row"><strong>Current total</strong></div>${totalRow}</div>` : '<p class="muted">No scores yet.</p>'}${pendingRows}</section>`;
   } else {
     content = rows
       .map((row) => {
