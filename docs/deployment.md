@@ -9,24 +9,23 @@ Pushes to `main` deploy both production targets:
 
 Use the existing Git-connected `tallywise` Pages project. In **Workers & Pages → tallywise → Settings → Builds & deployments**, configure:
 
-| Setting                          | Value                                             |
-| -------------------------------- | ------------------------------------------------- |
-| Git repository                   | `bryangurr/Tallywise`                             |
-| Production branch                | `main`                                            |
-| Automatic production deployments | Enabled                                           |
-| Root directory                   | Repository root (leave blank)                     |
-| Build command                    | `npm ci --legacy-peer-deps && npm run build:join` |
-| Build output directory           | `apps/join/dist`                                  |
+| Setting                          | Value                         |
+| -------------------------------- | ----------------------------- |
+| Git repository                   | `bryangurr/Tallywise`         |
+| Production branch                | `main`                        |
+| Automatic production deployments | Enabled                       |
+| Root directory                   | Repository root (leave blank) |
+| Build command                    | `npm run build:join`          |
+| Build output directory           | `apps/join/dist`              |
 
 In **Settings → Environment variables**, add these build variables for the production environment:
 
-| Variable                  | Value                                         |
-| ------------------------- | --------------------------------------------- |
-| `SKIP_DEPENDENCY_INSTALL` | `1`                                           |
-| `VITE_SUPABASE_URL`       | Supabase project URL                          |
-| `VITE_SUPABASE_ANON_KEY`  | Supabase publishable key (`sb_publishable_…`) |
+| Variable                 | Value                                         |
+| ------------------------ | --------------------------------------------- |
+| `VITE_SUPABASE_URL`      | Supabase project URL                          |
+| `VITE_SUPABASE_ANON_KEY` | Supabase publishable key (`sb_publishable_…`) |
 
-`SKIP_DEPENDENCY_INSTALL=1` prevents Pages from running its own dependency install before the build command. The build command installs the workspace dependencies with the required npm peer-dependency setting. Cloudflare's default Node.js 22 build image satisfies this repository's Node.js requirement.
+Keep the existing build command and dependency installation. Cloudflare's default Node.js 22 build image satisfies this repository's Node.js requirement.
 
 Optional production build variables are `VITE_IOS_APP_URL`, `VITE_ANDROID_APP_URL`, `VITE_IOS_TEAM_ID`, and `VITE_ANDROID_SHA256_CERT_FINGERPRINT`. Only set real production values. These Vite variables are embedded in the public site and must not contain secrets.
 
