@@ -29,6 +29,9 @@ export function JoinScreen({
   const [code, setCode] = useState(initialCode ?? '');
   const [name, setName] = useState('');
   const [roster, setRoster] = useState<{ id: string; name: string; status: string }[]>([]);
+  const [joinPolicy, setJoinPolicy] = useState<'open' | 'approval_required' | 'closed' | null>(
+    null,
+  );
   const [claimPlayerId, setClaimPlayerId] = useState('');
   const [role, setRole] = useState<'player' | 'spectator'>('player');
   const [scan, setScan] = useState(false);
@@ -52,6 +55,7 @@ export function JoinScreen({
     const normalized = invitationCode(code);
     if (normalized.length < 6) {
       setRoster([]);
+      setJoinPolicy(null);
       setClaimPlayerId('');
       return;
     }
@@ -59,10 +63,16 @@ export function JoinScreen({
     void runtime.sessions
       .resolveInvitation(normalized)
       .then((invitation) => {
-        if (!cancelled) setRoster(invitation.players);
+        if (!cancelled) {
+          setRoster(invitation.players);
+          setJoinPolicy(invitation.joinPolicy);
+        }
       })
       .catch(() => {
-        if (!cancelled) setRoster([]);
+        if (!cancelled) {
+          setRoster([]);
+          setJoinPolicy(null);
+        }
       });
     return () => {
       cancelled = true;
@@ -83,7 +93,9 @@ export function JoinScreen({
           autoCapitalize="characters"
           autoCorrect={false}
         />
-        {roster.length > 0 && (
+        {joinPolicy === 'closed' ? (
+          <Text style={styles.muted}>This game is closed to new guests.</Text>
+        ) : roster.length > 0 ? (
           <Choices
             label="Player identity"
             options={[
@@ -95,7 +107,7 @@ export function JoinScreen({
             value={claimPlayerId}
             onChange={setClaimPlayerId}
           />
-        )}
+        ) : null}
         <Button
           title={scan ? 'Close camera' : 'Scan QR code'}
           secondary
@@ -139,14 +151,17 @@ export function JoinScreen({
         <ErrorText error={error} />
         <Button
           title="Pull up a chair"
-          disabled={!code.trim() || (!claimPlayerId && !name.trim())}
+          disabled={joinPolicy === 'closed' || !code.trim() || (!claimPlayerId && !name.trim())}
           onPress={async () => {
             setError(null);
             try {
               await runtime.ensureOnlineIdentity();
-              if (!roster.length) {
+              if (joinPolicy === 'closed') return;
+              if (joinPolicy === null) {
                 const invite = await runtime.sessions.resolveInvitation(invitationCode(code));
                 setRoster(invite.players);
+                setJoinPolicy(invite.joinPolicy);
+                if (invite.joinPolicy === 'closed') return;
                 if (invite.players.length) return;
               }
               const result = await runtime.sessions.join(

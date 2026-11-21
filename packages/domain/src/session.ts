@@ -720,7 +720,7 @@ function joinGame(
     claim && game.members.some((member) => member.playerId === claim.id),
   );
   ensure(
-    game.settings.joinPolicy !== 'closed' || claim,
+    game.settings.joinPolicy !== 'closed',
     'joining_closed',
     'This game is closed to new entrants.',
   );

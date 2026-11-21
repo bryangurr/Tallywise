@@ -347,8 +347,29 @@ export function GameScreen({
             <SheetHandle onDismiss={() => setSettingsOpen(false)} />
             <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
               <View style={styles.between}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Close settings"
+                  onPress={() => setSettingsOpen(false)}
+                >
+                  <SymbolView
+                    name={{ ios: 'xmark', android: 'close' }}
+                    size={22}
+                    tintColor={colors.ink}
+                  />
+                </Pressable>
                 <Text style={styles.title}>Game settings</Text>
-                <Button title="Done" small secondary onPress={() => setSettingsOpen(false)} />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Done"
+                  onPress={() => setSettingsOpen(false)}
+                >
+                  <SymbolView
+                    name={{ ios: 'checkmark', android: 'check' }}
+                    size={22}
+                    tintColor={colors.ink}
+                  />
+                </Pressable>
               </View>
               <View style={styles.row}>
                 {(

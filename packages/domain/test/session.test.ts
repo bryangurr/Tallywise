@@ -49,7 +49,7 @@ describe('GameSession operations', () => {
     expect(game.requests.at(-1)).toMatchObject({ claimPlayerId: playerId, status: 'pending' });
   });
 
-  it('removes an individual player history while preserving team owned scores', () => {
+  it('Player removal removes the Player score entries while preserving Team scores', () => {
     let game = createGame(
       {
         players: ['Ada', 'Lin'],
@@ -80,7 +80,7 @@ describe('GameSession operations', () => {
     expect(game.teams[0]?.submitterId).toBeNull();
   });
 
-  it('removes deleted player scores from totals and the calculated result', () => {
+  it('Player removal updates totals and the calculated result', () => {
     let game = createGame({ players: ['Ada', 'Lin'] }, host, 'individual-remove');
     const [ada, lin] = game.players;
     const trackerId = game.settings.primaryTrackerId;

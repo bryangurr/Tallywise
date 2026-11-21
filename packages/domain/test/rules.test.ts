@@ -127,6 +127,19 @@ it('does not treat a matching display name as a claim of the roster player', () 
       { ...actor, identityId: 'new' },
     ),
   ).toThrow('closed');
+  expect(() =>
+    act(
+      game,
+      {
+        type: 'join',
+        code: 'ABC234',
+        name: 'Ada',
+        role: 'player',
+        claimPlayerId: game.players[0]!.id,
+      },
+      { ...actor, identityId: 'claim-under-closed-policy' },
+    ),
+  ).toThrow('closed');
 });
 
 it('uses submission time for target races, final totals for round targets, and flags offline uncertainty', () => {

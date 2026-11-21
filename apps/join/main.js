@@ -59,6 +59,10 @@ function render() {
   if (state.mode === 'join') {
     const closed = state.invitation.joinPolicy === 'closed';
     const roster = state.invitation.players.filter((player) => player.status !== 'departed');
+    if (closed) {
+      root.innerHTML = `<section class="card"><p class="eyebrow">${escapeHtml(state.invitation.name)}</p><h1>Joining is closed</h1><p class="muted">This game is closed to new guests.</p><button class="text-button" data-action="back">Back to invitation</button></section>`;
+      return;
+    }
     root.innerHTML = `<section class="card"><p class="eyebrow">${escapeHtml(state.invitation.name)}</p><h1>Join the game</h1><form id="join-form"><label>Your name<input name="name" maxlength="80" value="${escapeHtml(localStorage.getItem('tallywise.browser-name') || '')}" autocomplete="name"></label><label>Player identity<select name="claimPlayerId"><option value="">Create a new player</option>${roster.map((player) => `<option value="${escapeHtml(player.id)}">${escapeHtml(player.name)}</option>`).join('')}</select></label><label>Join as<select name="role"><option value="player">Player</option>${closed ? '' : '<option value="spectator">Spectator</option>'}</select></label><p class="muted">${closed ? 'This game is closed to new players. Existing players can reclaim their place.' : state.invitation.joinPolicy === 'approval_required' ? 'The host will need to approve your request.' : 'No account needed to join.'}</p><p class="error" role="alert">${escapeHtml(state.error)}</p><button class="button" type="submit">Join as guest</button></form><button class="text-button" data-action="back">Back to invitation</button></section>`;
     return;
   }
