@@ -41,8 +41,11 @@ jobs:
 
       - name: Apply database migrations
         run: |
-          supabase link --project-ref "$SUPABASE_PROJECT_ID"
-          supabase db push --yes --remote
+          encoded_password="$(python3 -c 'import os, urllib.parse; print(urllib.parse.quote(os.environ["SUPABASE_DB_PASSWORD"], safe=""))')"
+          db_url="postgresql://postgres.${SUPABASE_PROJECT_ID}:${encoded_password}@aws-0-us-west-2.pooler.supabase.com:5432/postgres"
+          echo "::add-mask::$encoded_password"
+          echo "::add-mask::$db_url"
+          supabase db push --yes --remote="$db_url"
 
       - name: Deploy Edge Functions
         run: supabase functions deploy --project-ref "$SUPABASE_PROJECT_ID" --yes

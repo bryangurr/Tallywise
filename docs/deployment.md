@@ -35,6 +35,8 @@ The Cloudflare Git integration handles the Pages deployment. GitHub Actions no l
 
 The GitHub Actions job applies unapplied files in `supabase/migrations/` and deploys the Edge Functions configured in `supabase/config.toml` after each push to `main`. It can also be started manually from the Actions tab on `main`.
 
+GitHub's runner cannot reach this project's IPv6-only direct database address. The migration step uses the project's IPv4 session pooler at `aws-0-us-west-2.pooler.supabase.com:5432`, as recorded by the linked Supabase project, and percent-encodes the database password before connecting. If Supabase changes the pooler address, update it from the project's **Connect → Session pooler** dialog.
+
 Add this Actions **repository variable**:
 
 | Variable              | Value                                                            |
