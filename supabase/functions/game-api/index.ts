@@ -35,6 +35,7 @@ const schema = z.discriminatedUnion('action', [
     code: z.string().regex(/^[A-Z2-9]{6,12}$/),
     name: z.string().trim().min(1).max(80),
     role: z.enum(['player', 'spectator']),
+    claimPlayerId: identifier.optional(),
     operationId: identifier,
     ...device,
   }),
@@ -113,7 +114,16 @@ Deno.serve(async (request) => {
       case 'mutate':
         return respond(await server.mutate(body.gameId, body.operation, actor));
       case 'join':
-        return respond(await server.join(body.code, body.name, body.role, actor, body.operationId));
+        return respond(
+          await server.join(
+            body.code,
+            body.name,
+            body.role,
+            actor,
+            body.operationId,
+            body.claimPlayerId,
+          ),
+        );
       case 'sync':
         return respond(await server.sync(body.gameId, body.baseRevision, body.operations, actor));
       case 'resolve':

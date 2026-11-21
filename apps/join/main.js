@@ -58,7 +58,8 @@ function render() {
   }
   if (state.mode === 'join') {
     const closed = state.invitation.joinPolicy === 'closed';
-    root.innerHTML = `<section class="card"><p class="eyebrow">${escapeHtml(state.invitation.name)}</p><h1>Join the game</h1><form id="join-form"><label>Your name<input name="name" maxlength="80" required value="${escapeHtml(localStorage.getItem('tallywise.browser-name') || '')}" autocomplete="name"></label><label>Join as<select name="role"><option value="player">Player</option>${closed ? '' : '<option value="spectator">Spectator</option>'}</select></label><p class="muted">${closed ? 'This game is closed to new players. Existing players can reclaim their place by using the same name.' : state.invitation.joinPolicy === 'approval_required' ? 'The host will need to approve your request.' : 'No account needed to join.'}</p><p class="error" role="alert">${escapeHtml(state.error)}</p><button class="button" type="submit">Join as guest</button></form><button class="text-button" data-action="back">Back to invitation</button></section>`;
+    const roster = state.invitation.players.filter((player) => player.status !== 'departed');
+    root.innerHTML = `<section class="card"><p class="eyebrow">${escapeHtml(state.invitation.name)}</p><h1>Join the game</h1><form id="join-form"><label>Your name<input name="name" maxlength="80" value="${escapeHtml(localStorage.getItem('tallywise.browser-name') || '')}" autocomplete="name"></label><label>Player identity<select name="claimPlayerId"><option value="">Create a new player</option>${roster.map((player) => `<option value="${escapeHtml(player.id)}">${escapeHtml(player.name)}</option>`).join('')}</select></label><label>Join as<select name="role"><option value="player">Player</option>${closed ? '' : '<option value="spectator">Spectator</option>'}</select></label><p class="muted">${closed ? 'This game is closed to new players. Existing players can reclaim their place.' : state.invitation.joinPolicy === 'approval_required' ? 'The host will need to approve your request.' : 'No account needed to join.'}</p><p class="error" role="alert">${escapeHtml(state.error)}</p><button class="button" type="submit">Join as guest</button></form><button class="text-button" data-action="back">Back to invitation</button></section>`;
     return;
   }
   if (state.mode === 'waiting' || state.mode === 'rejected') {
@@ -80,8 +81,41 @@ function renderGame() {
   if (podium) {
     content = `<section class="card"><h2>Leaderboard</h2><ol class="leaderboard">${rows.map((row, index) => `<li><span>${index + 1}. ${escapeHtml(row.name)}</span><strong>${row.total}</strong></li>`).join('')}</ol></section>`;
   } else if (history) {
-    const entries = browserHistory(game);
-    content = `<section class="card"><h2>Score history</h2>${entries.length ? `<ol class="history">${entries.map((score) => `<li><span>${escapeHtml(game.players.find((item) => item.id === score.subjectId)?.name || game.teams.find((item) => item.id === score.subjectId)?.name || 'Player')}</span><strong>${score.value >= 0 ? '+' : ''}${score.value} → ${score.total}</strong><small>${score.round ? `Round ${score.round} · ` : ''}${score.status === 'pending' ? 'Awaiting approval' : new Date(score.at).toLocaleString()}</small></li>`).join('')}</ol>` : '<p class="muted">No scores yet.</p>'}</section>`;
+    const entries = browserHistory(game).filter(
+      (score) => score.status === 'confirmed' && score.trackerId === game.settings.primaryTrackerId,
+    );
+    const subjects = game.settings.gameType === 'team' ? game.teams : game.players;
+    const rounds = game.rounds.length ? game.rounds : [{ number: null, kind: 'regular' }];
+    const sections = rounds
+      .map((round) => {
+        const bySubject = subjects.map((subject) =>
+          entries
+            .filter((score) => score.subjectId === subject.id && score.round === round.number)
+            .sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)),
+        );
+        const count = Math.max(0, ...bySubject.map((scores) => scores.length));
+        const label = round.number
+          ? `<h3>Round ${round.number}${round.kind === 'tiebreak' ? ' · Tiebreak' : ''}</h3>`
+          : '';
+        const names = `<div class="history-row">${subjects.map((subject) => `<strong>${escapeHtml(subject.name)}</strong>`).join('')}</div>`;
+        const rows = Array.from(
+          { length: count },
+          (_, index) =>
+            `<div class="history-row">${bySubject
+              .map((scores) => {
+                const score = scores[index];
+                return score
+                  ? `<div><span>${score.value >= 0 ? '+' : ''}${score.value}</span><small>= ${score.total}</small></div>`
+                  : '<div></div>';
+              })
+              .join('')}</div>`,
+        ).join('');
+        return `${label}${names}${rows}`;
+      })
+      .join('');
+    const totals = browserRows(game);
+    const totalRow = `<div class="history-row">${subjects.map((subject) => `<strong>${totals.find((row) => row.id === subject.id)?.total ?? 0}</strong>`).join('')}</div>`;
+    content = `<section class="card"><h2>Score history</h2>${entries.length ? `<div class="history-grid" style="--history-columns:${subjects.length}">${sections}<div class="history-row"><strong>Current total</strong></div>${totalRow}</div>` : '<p class="muted">No scores yet.</p>'}</section>`;
   } else {
     content = rows
       .map((row) => {
@@ -89,7 +123,7 @@ function renderGame() {
         const pending = game.scores.some(
           (score) => score.subjectId === row.id && score.status === 'pending',
         );
-        return `<section class="card score-row"><div class="between"><h2>${escapeHtml(row.name)}</h2><strong class="total">${row.total}</strong></div>${pending ? '<p class="pending">Score awaiting host approval</p>' : ''}${canScore ? `<form class="score-form" data-subject="${escapeHtml(row.id)}"><label>Score change<input name="value" inputmode="numeric" pattern="-?[0-9]+" required placeholder="e.g. 5 or -2"></label><button type="submit">Submit score</button></form>` : ''}</section>`;
+        return `<section class="card score-row"><div class="between"><h2>${escapeHtml(row.name)}</h2><strong class="total">${row.total}</strong></div>${pending ? '<p class="pending">Score awaiting host approval</p>' : ''}${canScore ? `<form class="score-form" data-subject="${escapeHtml(row.id)}"><label>Score change<input name="value" inputmode="numeric" pattern="-?[0-9]+" required placeholder="e.g. 5 or -2"></label><div class="quick-adjustments">${[-10, -5, -1, 1, 5, 10].map((change) => `<button type="button" data-adjust="${change}" class="${change < 0 ? 'negative' : ''}">${change > 0 ? '+' : ''}${change}</button>`).join('')}</div><button type="submit">Submit score</button></form>` : ''}</section>`;
       })
       .join('');
     const pending = game.scores.filter((score) => score.status === 'pending');
@@ -127,6 +161,12 @@ async function refreshStatus() {
 }
 
 root.addEventListener('click', async (event) => {
+  const adjustment = event.target.closest('[data-adjust]');
+  if (adjustment) {
+    const input = adjustment.closest('form')?.elements.namedItem('value');
+    if (input) input.value = String((Number(input.value) || 0) + Number(adjustment.dataset.adjust));
+    return;
+  }
   const reviewButton = event.target.closest('[data-review]');
   if (reviewButton && identityId === state.game?.hostId) {
     try {
@@ -178,9 +218,20 @@ root.addEventListener('submit', async (event) => {
   try {
     if (form.id === 'join-form') {
       const data = new FormData(form);
-      const name = String(data.get('name')).trim();
+      const claimPlayerId = String(data.get('claimPlayerId') || '');
+      const name =
+        String(data.get('name')).trim() ||
+        state.invitation.players.find((player) => player.id === claimPlayerId)?.name ||
+        '';
+      if (!name) throw new Error('Enter a name for the new player.');
       localStorage.setItem('tallywise.browser-name', name);
-      const result = await api.join(code, name, data.get('role'));
+      const role = data.get('role');
+      const result = await api.join(
+        code,
+        name,
+        role,
+        role === 'player' ? claimPlayerId || undefined : undefined,
+      );
       if (result.game) {
         state.game = result.game;
         state.mode = 'game';

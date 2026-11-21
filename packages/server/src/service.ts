@@ -25,7 +25,11 @@ export class GameServer {
   async invitation(code: string) {
     const game = await this.repository.findInvitation(code.toUpperCase());
     ensure(game?.shared, 'invalid_invitation', 'This invitation is no longer valid.');
-    return { name: game.name, joinPolicy: game.settings.joinPolicy };
+    return {
+      name: game.name,
+      joinPolicy: game.settings.joinPolicy,
+      players: game.players.map(({ id, name, status }) => ({ id, name, status })),
+    };
   }
   async joinStatus(code: string, actor: Actor) {
     const game = await this.repository.findInvitation(code.toUpperCase());
@@ -106,6 +110,7 @@ export class GameServer {
     role: 'player' | 'spectator',
     actor: Actor,
     operationId: string,
+    claimPlayerId?: string,
   ) {
     const found = await this.repository.findInvitation(code.toUpperCase());
     ensure(found, 'invalid_invitation', 'This invitation is no longer valid.');
@@ -113,7 +118,13 @@ export class GameServer {
       applyOperation(current, actor, {
         id: operationId,
         at: new Date().toISOString(),
-        command: { type: 'join', code: code.toUpperCase(), name, role },
+        command: {
+          type: 'join',
+          code: code.toUpperCase(),
+          name,
+          role,
+          ...(claimPlayerId ? { claimPlayerId } : {}),
+        },
       }),
     );
     return { game: canRead(game, actor.identityId) ? game : null, gameId: game.id };

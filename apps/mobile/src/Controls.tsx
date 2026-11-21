@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Alert, Modal, Pressable, SafeAreaView, Text, View } from 'react-native';
+import { SymbolView } from 'expo-symbols';
 import {
   previewSettings,
   subjects,
@@ -8,7 +9,18 @@ import {
   type Player,
   type Settings,
 } from '@tallywise/domain';
-import { Button, Card, Choices, Field, integerInput, styles, Toggle } from './ui';
+import {
+  Button,
+  Card,
+  Choices,
+  colors,
+  Field,
+  integerInput,
+  message,
+  SheetHandle,
+  styles,
+  Toggle,
+} from './ui';
 
 type Dispatch = (command: Command) => Promise<unknown>;
 export function Controls({
@@ -108,15 +120,17 @@ export function Controls({
               <Text style={styles.muted}>
                 Preview the effect before changing the result rules. Your preset stays as it was.
               </Text>
-              <Choices
-                label="Primary tracker"
-                value={primary}
-                onChange={setPrimary}
-                options={game.trackers.map((tracker) => ({
-                  value: tracker.id,
-                  label: tracker.name,
-                }))}
-              />
+              {game.trackers.length > 1 && (
+                <Choices
+                  label="Primary tracker"
+                  value={primary}
+                  onChange={setPrimary}
+                  options={game.trackers.map((tracker) => ({
+                    value: tracker.id,
+                    label: tracker.name,
+                  }))}
+                />
+              )}
               <Choices
                 label="Win rule"
                 value={winRule}
@@ -348,29 +362,31 @@ function PlayerControls({
   dispatch: Dispatch;
 }) {
   const [name, setName] = useState(player.name);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open || name.trim() === player.name || !name.trim()) return;
+    const timer = setTimeout(() => {
+      void dispatch({ type: 'player', playerId: player.id, name: name.trim() });
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [dispatch, name, open, player.id, player.name]);
   return (
-    <View style={{ gap: 12, paddingBottom: 18, borderBottomWidth: 1, borderColor: '#DDDCD1' }}>
+    <Card style={{ gap: 12, padding: 14 }}>
       <View style={styles.between}>
-        <Field label="Player name" value={name} onChangeText={setName} />
-        <Button
-          title="Rename"
-          small
-          secondary
-          onPress={() => dispatch({ type: 'player', playerId: player.id, name })}
-        />
+        <Text style={styles.body}>{player.name}</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Edit ${player.name}`}
+          onPress={() => {
+            setName(player.name);
+            setOpen(true);
+          }}
+          hitSlop={10}
+        >
+          <SymbolView name={{ ios: 'pencil', android: 'edit' }} size={22} tintColor={colors.ink} />
+        </Pressable>
       </View>
-      <Choices
-        label="Participation"
-        value={player.status}
-        options={[
-          { value: 'active', label: 'Active' },
-          { value: 'view_only', label: 'View only' },
-          { value: 'departed', label: 'Departed' },
-        ]}
-        onChange={(status) => {
-          void dispatch({ type: 'player', playerId: player.id, status });
-        }}
-      />
+      <Text style={styles.muted}>{player.status.replace('_', ' ')}</Text>
       {player.joinedRound > 1 && (
         <Toggle
           label="Allow late-entry result eligibility"
@@ -405,6 +421,85 @@ function PlayerControls({
           }
         />
       )}
-    </View>
+      <Modal
+        visible={open}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        allowSwipeDismissal
+        onRequestClose={() => setOpen(false)}
+      >
+        <SafeAreaView style={styles.page}>
+          <SheetHandle onDismiss={() => setOpen(false)} />
+          <View style={[styles.between, { padding: 22 }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close editor"
+              onPress={() => setOpen(false)}
+            >
+              <SymbolView
+                name={{ ios: 'xmark', android: 'close' }}
+                size={22}
+                tintColor={colors.ink}
+              />
+            </Pressable>
+            <Text style={styles.heading}>Edit player</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Done"
+              onPress={() => setOpen(false)}
+            >
+              <SymbolView
+                name={{ ios: 'checkmark', android: 'check' }}
+                size={22}
+                tintColor={colors.ink}
+              />
+            </Pressable>
+          </View>
+          <View style={styles.content}>
+            <Field label="Player name" value={name} onChangeText={setName} maxLength={80} />
+            <Choices
+              label="Participation"
+              value={player.status === 'view_only' ? 'view_only' : 'active'}
+              options={[
+                { value: 'active', label: 'Active' },
+                { value: 'view_only', label: 'View-only' },
+              ]}
+              onChange={(status) => {
+                void dispatch({ type: 'player', playerId: player.id, status });
+              }}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Delete ${player.name}`}
+              onPress={() =>
+                Alert.alert(
+                  'Delete player?',
+                  `${name.trim() || player.name}'s scores will be permanently deleted from this game. This cannot be undone.`,
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Delete',
+                      style: 'destructive',
+                      onPress: () => {
+                        void dispatch({ type: 'remove_player', playerId: player.id })
+                          .then(() => setOpen(false))
+                          .catch((error) => Alert.alert('Could not delete player', message(error)));
+                      },
+                    },
+                  ],
+                )
+              }
+              style={{ alignSelf: 'flex-end', padding: 10 }}
+            >
+              <SymbolView
+                name={{ ios: 'trash', android: 'delete' }}
+                size={23}
+                tintColor={colors.red}
+              />
+            </Pressable>
+          </View>
+        </SafeAreaView>
+      </Modal>
+    </Card>
   );
 }

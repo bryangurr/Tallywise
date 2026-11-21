@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
+  PanResponder,
   StyleSheet,
   Text,
   TextInput,
@@ -65,6 +66,27 @@ export const styles = StyleSheet.create({
 });
 export function Card({ children, style }: { children: ReactNode; style?: ViewStyle }) {
   return <View style={[styles.card, style]}>{children}</View>;
+}
+export function SheetHandle({ onDismiss }: { onDismiss: () => void }) {
+  const responder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, gesture) => gesture.dy > 5,
+        onPanResponderRelease: (_, gesture) => {
+          if (gesture.dy > 70) onDismiss();
+        },
+      }),
+    [onDismiss],
+  );
+  return (
+    <View
+      {...responder.panHandlers}
+      accessibilityLabel="Drag down to close"
+      style={{ height: 24, alignItems: 'center', justifyContent: 'center' }}
+    >
+      <View style={{ width: 38, height: 4, borderRadius: 2, backgroundColor: colors.line }} />
+    </View>
+  );
 }
 export function Button({
   title,

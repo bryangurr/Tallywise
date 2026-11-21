@@ -40,6 +40,11 @@ export interface SavedPlayer {
   name: string;
 }
 export interface Transport {
+  invitation?(code: string): Promise<{
+    name: string;
+    joinPolicy: 'open' | 'approval_required' | 'closed';
+    players: { id: string; name: string; status: string }[];
+  }>;
   publish(record: SavedGame, actor: Actor, share?: boolean): Promise<Game>;
   fetch(gameId: string): Promise<Game>;
   mutate(gameId: string, operation: Operation, actor: Actor): Promise<Game>;
@@ -50,6 +55,7 @@ export interface Transport {
     name: string,
     role: 'player' | 'spectator',
     actor: Actor,
+    claimPlayerId?: string,
   ): Promise<{ game: Game | null; gameId: string }>;
 }
 export class GameSessions {
@@ -65,6 +71,12 @@ export class GameSessions {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+  preference<T>(key: string, fallback: T): Promise<T> {
+    return this.store.get<T>('preference:' + key).then((value) => value ?? fallback);
+  }
+  async setPreference<T>(key: string, value: T) {
+    await this.store.set([{ key: 'preference:' + key, value }]);
   }
   private notify() {
     for (const listener of this.listeners) listener();
@@ -237,11 +249,21 @@ export class GameSessions {
       return game;
     });
   }
-  async join(code: string, name: string, role: 'player' | 'spectator') {
+  async join(code: string, name: string, role: 'player' | 'spectator', claimPlayerId?: string) {
     ensure(this.transport, 'unconfigured', 'Configure Supabase to join games.');
-    const result = await this.transport.join(code.trim().toUpperCase(), name, role, this.actor);
+    const result = await this.transport.join(
+      code.trim().toUpperCase(),
+      name,
+      role,
+      this.actor,
+      claimPlayerId,
+    );
     if (result.game) await this.cacheRemote(result.game);
     return result;
+  }
+  resolveInvitation(code: string) {
+    ensure(this.transport?.invitation, 'unconfigured', 'Configure Supabase to join games.');
+    return this.transport.invitation(code.trim().toUpperCase());
   }
   async cacheRemote(game: Game) {
     await this.save({

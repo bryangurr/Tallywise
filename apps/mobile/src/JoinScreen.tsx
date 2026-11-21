@@ -28,6 +28,8 @@ export function JoinScreen({
 }) {
   const [code, setCode] = useState(initialCode ?? '');
   const [name, setName] = useState('');
+  const [roster, setRoster] = useState<{ id: string; name: string; status: string }[]>([]);
+  const [claimPlayerId, setClaimPlayerId] = useState('');
   const [role, setRole] = useState<'player' | 'spectator'>('player');
   const [scan, setScan] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
@@ -46,6 +48,26 @@ export function JoinScreen({
     }, 5000);
     return () => clearInterval(timer);
   }, [pendingId, runtime, onJoined]);
+  useEffect(() => {
+    const normalized = invitationCode(code);
+    if (normalized.length < 6) {
+      setRoster([]);
+      setClaimPlayerId('');
+      return;
+    }
+    let cancelled = false;
+    void runtime.sessions
+      .resolveInvitation(normalized)
+      .then((invitation) => {
+        if (!cancelled) setRoster(invitation.players);
+      })
+      .catch(() => {
+        if (!cancelled) setRoster([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [code, runtime]);
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.label}>There’s a place for you</Text>
@@ -61,6 +83,19 @@ export function JoinScreen({
           autoCapitalize="characters"
           autoCorrect={false}
         />
+        {roster.length > 0 && (
+          <Choices
+            label="Player identity"
+            options={[
+              { value: '', label: 'Create a new player' },
+              ...roster
+                .filter((player) => player.status !== 'departed')
+                .map((player) => ({ value: player.id, label: player.name })),
+            ]}
+            value={claimPlayerId}
+            onChange={setClaimPlayerId}
+          />
+        )}
         <Button
           title={scan ? 'Close camera' : 'Scan QR code'}
           secondary
@@ -103,13 +138,23 @@ export function JoinScreen({
         />
         <ErrorText error={error} />
         <Button
-          title="Pull up a chair →"
-          disabled={!code.trim() || !name.trim()}
+          title="Pull up a chair"
+          disabled={!code.trim() || (!claimPlayerId && !name.trim())}
           onPress={async () => {
             setError(null);
             try {
               await runtime.ensureOnlineIdentity();
-              const result = await runtime.sessions.join(invitationCode(code), name, role);
+              if (!roster.length) {
+                const invite = await runtime.sessions.resolveInvitation(invitationCode(code));
+                setRoster(invite.players);
+                if (invite.players.length) return;
+              }
+              const result = await runtime.sessions.join(
+                invitationCode(code),
+                name.trim() || roster.find((player) => player.id === claimPlayerId)?.name || '',
+                role,
+                role === 'player' ? claimPlayerId || undefined : undefined,
+              );
               if (result.game) onJoined(result.game.id);
               else setPendingId(result.gameId);
             } catch (error) {

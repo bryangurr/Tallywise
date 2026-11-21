@@ -6,6 +6,13 @@ import type { SavedGame, Transport } from './sessions.ts';
 export { createClient };
 export class SupabaseTransport implements Transport {
   constructor(public client: SupabaseClient) {}
+  invitation(code: string) {
+    return this.request<{
+      name: string;
+      joinPolicy: 'open' | 'approval_required' | 'closed';
+      players: { id: string; name: string; status: string }[];
+    }>({ action: 'invitation', code });
+  }
   async request<T>(body: Record<string, unknown>): Promise<T> {
     const { data, error } = await this.client.functions.invoke('game-api', { body });
     if (error) {
@@ -60,12 +67,19 @@ export class SupabaseTransport implements Transport {
       epoch: actor.epoch,
     });
   }
-  join(code: string, name: string, role: 'player' | 'spectator', actor: Actor) {
+  join(
+    code: string,
+    name: string,
+    role: 'player' | 'spectator',
+    actor: Actor,
+    claimPlayerId?: string,
+  ) {
     return this.request<{ game: Game | null; gameId: string }>({
       action: 'join',
       code,
       name,
       role,
+      claimPlayerId,
       deviceId: actor.deviceId,
       operationId: crypto.randomUUID(),
     });

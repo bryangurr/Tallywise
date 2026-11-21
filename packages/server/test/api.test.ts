@@ -43,6 +43,17 @@ it('enforces identity and permissions on server mutations even when bypassing th
     server.mutate(
       game.id,
       {
+        id: 'remove-player',
+        at: new Date().toISOString(),
+        command: { type: 'remove_player', playerId: game.players[0]!.id },
+      },
+      guest,
+    ),
+  ).rejects.toThrow('Only the host can do that.');
+  await expect(
+    server.mutate(
+      game.id,
+      {
         id: 'attack2',
         at: new Date().toISOString(),
         command: {
@@ -68,15 +79,16 @@ it('accepts online player scores while the host is offline, freezes conflicts, a
     [],
     host,
   );
-  await server.join(game.invitation, 'Ada', 'player', player, 'claim');
-  game = await server.mutate(
-    game.id,
-    {
-      id: 'admit',
-      at: new Date().toISOString(),
-      command: { type: 'review_join', requestId: 'claim', approve: true },
-    },
-    host,
+  const joined = await server.join(
+    game.invitation,
+    'Ada',
+    'player',
+    player,
+    'claim',
+    game.players[0]!.id,
+  );
+  expect(joined.game?.members.find((member) => member.identityId === 'player')?.playerId).toBe(
+    game.players[0]!.id,
   );
   const baseRevision = game.revision;
   const hostScore: Operation = {
@@ -121,6 +133,51 @@ it('accepts online player scores while the host is offline, freezes conflicts, a
   const replay = await server.sync(game.id, baseRevision, [hostScore], host);
   expect(replay.game.scores).toHaveLength(2);
   expect((await server.resolve(game.id, decisions, host)).revision).toBe(result.revision);
+});
+
+it('lets a guest claim an unclaimed player directly and gates a second claim on host approval', async () => {
+  const server = new GameServer(repository());
+  const host = { identityId: 'claim-host', deviceId: 'host-phone', epoch: 1 };
+  const first = { identityId: 'first-guest', deviceId: 'first-phone', epoch: 1 };
+  const second = { identityId: 'second-guest', deviceId: 'second-phone', epoch: 1 };
+  const game = await server.publish('claim-approval', { players: ['Ada'] }, [], host);
+  const playerId = game.players[0]!.id;
+  const direct = await server.join(
+    game.invitation,
+    'Ada',
+    'player',
+    first,
+    'claim-first',
+    playerId,
+  );
+  expect(
+    direct.game?.members.find((member) => member.identityId === first.identityId)?.playerId,
+  ).toBe(playerId);
+  const requested = await server.join(
+    game.invitation,
+    'Ada',
+    'player',
+    second,
+    'claim-second',
+    playerId,
+  );
+  expect(requested.game).toBeNull();
+  const pending = await server.fetch(game.id, host);
+  expect(pending.requests.at(-1)).toMatchObject({ claimPlayerId: playerId, status: 'pending' });
+  await server.mutate(
+    game.id,
+    {
+      id: 'approve-second-claim',
+      at: new Date().toISOString(),
+      command: { type: 'review_join', requestId: 'claim-second', approve: true },
+    },
+    host,
+  );
+  expect(
+    (await server.fetch(game.id, second)).members.find(
+      (member) => member.identityId === second.identityId,
+    )?.playerId,
+  ).toBe(playerId);
 });
 
 it('backs up a local game without exposing invitations and preserves state when sharing later', async () => {
@@ -220,6 +277,7 @@ it('resolves invitations publicly and reports browser join, approval, rejection,
   expect(await server.invitation(game.invitation)).toEqual({
     name: 'Friday Cards',
     joinPolicy: 'approval_required',
+    players: [{ id: game.players[0]!.id, name: 'Ada', status: 'active' }],
   });
   await expect(server.invitation('ZZZZZZZZ')).rejects.toThrow('no longer valid');
   expect(await server.joinStatus(game.invitation, guest)).toEqual({

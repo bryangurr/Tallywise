@@ -15,6 +15,92 @@ const op = (command: unknown, id = crypto.randomUUID()) => ({
 });
 
 describe('GameSession operations', () => {
+  it('keeps Table rules independent when each choice is patched', () => {
+    let game = createGame({ players: ['Ada'], settings: { joinPolicy: 'closed' } }, host, 'rules');
+    game = applyOperation(game, host, op({ type: 'settings', patch: { scoringMode: 'direct' } }));
+    expect(game.settings).toMatchObject({ scoringMode: 'direct', joinPolicy: 'closed' });
+    game = applyOperation(game, host, op({ type: 'settings', patch: { joinPolicy: 'open' } }));
+    expect(game.settings).toMatchObject({ scoringMode: 'direct', joinPolicy: 'open' });
+    game = applyOperation(game, host, op({ type: 'settings', patch: { allowSelfNaming: true } }));
+    game = applyOperation(game, host, op({ type: 'settings', patch: { allowOlderEdits: true } }));
+    expect(game.settings).toMatchObject({ allowSelfNaming: true, allowOlderEdits: true });
+  });
+
+  it('links an unclaimed roster player without approval and requires approval for a claimed identity', () => {
+    let game = createGame({ players: ['Ada'] }, host, 'claims');
+    const playerId = game.players[0]!.id;
+    game = applyOperation(game, host, op({ type: 'share', code: 'ABC234' }));
+    const guest: Actor = { identityId: 'guest', deviceId: 'guest-phone', epoch: 1 };
+    game = applyOperation(
+      game,
+      guest,
+      op({ type: 'join', code: 'ABC234', name: 'Ada', role: 'player', claimPlayerId: playerId }),
+    );
+    expect(game.requests).toHaveLength(0);
+    expect(game.players).toHaveLength(1);
+    expect(game.members.find((member) => member.identityId === 'guest')?.playerId).toBe(playerId);
+
+    const other: Actor = { identityId: 'other', deviceId: 'other-phone', epoch: 1 };
+    game = applyOperation(
+      game,
+      other,
+      op({ type: 'join', code: 'ABC234', name: 'Ada', role: 'player', claimPlayerId: playerId }),
+    );
+    expect(game.requests.at(-1)).toMatchObject({ claimPlayerId: playerId, status: 'pending' });
+  });
+
+  it('removes an individual player history while preserving team owned scores', () => {
+    let game = createGame(
+      {
+        players: ['Ada', 'Lin'],
+        teams: ['Blue'],
+        teamAssignments: { Ada: 'Blue', Lin: 'Blue' },
+        settings: { gameType: 'team' },
+      },
+      host,
+      'remove',
+    );
+    const [ada, lin] = game.players;
+    const team = game.teams[0]!;
+    const trackerId = game.settings.primaryTrackerId;
+    game = applyOperation(
+      game,
+      host,
+      op({ type: 'team_submitter', teamId: team.id, playerId: ada!.id }),
+    );
+    game = applyOperation(
+      game,
+      host,
+      op({ type: 'score', subjectId: team.id, trackerId, value: 5 }),
+    );
+    game = applyOperation(game, host, op({ type: 'remove_player', playerId: ada!.id }));
+    expect(game.players.map((player) => player.id)).toEqual([lin!.id]);
+    expect(game.scores.map((score) => score.subjectId)).toEqual([team.id]);
+    expect(leaderboard(game)).toMatchObject([{ subjectId: team.id, total: 5 }]);
+    expect(game.teams[0]?.submitterId).toBeNull();
+  });
+
+  it('removes deleted player scores from totals and the calculated result', () => {
+    let game = createGame({ players: ['Ada', 'Lin'] }, host, 'individual-remove');
+    const [ada, lin] = game.players;
+    const trackerId = game.settings.primaryTrackerId;
+    game = applyOperation(
+      game,
+      host,
+      op({ type: 'score', subjectId: ada!.id, trackerId, value: 12 }),
+    );
+    game = applyOperation(
+      game,
+      host,
+      op({ type: 'score', subjectId: lin!.id, trackerId, value: 5 }),
+    );
+    expect(calculatedResult(game).winners).toEqual([ada!.id]);
+    game = applyOperation(game, host, op({ type: 'remove_player', playerId: ada!.id }));
+    expect(game.scores.map((score) => score.subjectId)).toEqual([lin!.id]);
+    expect(leaderboard(game)).toMatchObject([{ subjectId: lin!.id, total: 5 }]);
+    expect(calculatedResult(game).winners).toEqual([lin!.id]);
+  });
+
   it('allows one-player individual games and empty team rosters while requiring one individual player', () => {
     expect(createGame({ players: ['Ada'] }, host).players.map(({ name }) => name)).toEqual(['Ada']);
     expect(

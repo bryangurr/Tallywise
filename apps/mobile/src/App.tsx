@@ -1,14 +1,5 @@
 import { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  AppState,
-  Modal,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, AppState, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import NetInfo from '@react-native-community/netinfo';
 import * as Linking from 'expo-linking';
@@ -18,7 +9,7 @@ import { SymbolView } from 'expo-symbols';
 import type { Game } from '@tallywise/domain';
 import { deriveLibraryView, type Preset, type SavedGame } from '@tallywise/client';
 import { openRuntime, type Runtime } from './runtime';
-import { Button, Card, colors, ErrorText, Field, message, styles } from './ui';
+import { Button, Card, colors, ErrorText, message, styles } from './ui';
 import { SetupScreen } from './SetupScreen';
 import { GameScreen } from './GameScreen';
 import { JoinScreen, invitationCode } from './JoinScreen';
@@ -271,13 +262,13 @@ function Library({
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [gameFilter, setGameFilter] = useState<'home' | 'ongoing' | 'past'>('home');
-  const [renamePreset, setRenamePreset] = useState<Preset | null>(null);
-  const [renameValue, setRenameValue] = useState('');
+  const [presetLayout, setPresetLayout] = useState<'cards' | 'list'>('cards');
   useEffect(() => {
     const refresh = async () => {
       try {
         setGames(await runtime.sessions.list());
         setPresets(await runtime.sessions.presets());
+        setPresetLayout(await runtime.sessions.preference('preset-layout', 'cards'));
       } catch (error) {
         setError(message(error));
       } finally {
@@ -303,6 +294,43 @@ function Library({
         <>
           <Text style={styles.heading}>Rule presets</Text>
           <Text style={styles.muted}>Start a game with saved rules or edit a preset.</Text>
+          <View
+            style={[
+              styles.row,
+              {
+                alignSelf: 'flex-start',
+                backgroundColor: colors.green,
+                borderRadius: 100,
+                padding: 4,
+              },
+            ]}
+          >
+            {(['cards', 'list'] as const).map((layout) => (
+              <Pressable
+                key={layout}
+                accessibilityRole="button"
+                accessibilityState={{ selected: presetLayout === layout }}
+                onPress={() => {
+                  setPresetLayout(layout);
+                  void runtime.sessions.setPreference('preset-layout', layout);
+                }}
+                style={{
+                  borderRadius: 100,
+                  padding: 10,
+                  backgroundColor: presetLayout === layout ? colors.ink : 'transparent',
+                }}
+              >
+                <SymbolView
+                  name={{
+                    ios: layout === 'cards' ? 'square.grid.2x2' : 'list.bullet',
+                    android: layout === 'cards' ? 'grid_view' : 'format_list_bulleted',
+                  }}
+                  size={21}
+                  tintColor={presetLayout === layout ? colors.white : colors.ink}
+                />
+              </Pressable>
+            ))}
+          </View>
           <Button title="Start a game" onPress={onStart} />
         </>
       ) : gameFilter === 'home' ? (
@@ -350,87 +378,42 @@ function Library({
       )}
       {presetsOnly &&
         presets.map((preset) => (
-          <Card key={preset.id}>
-            <Text style={styles.heading}>{preset.name}</Text>
-            <Text style={styles.muted}>
-              {preset.setup.settings?.scoringFormat === 'life' ? 'Life' : 'Score'} ·{' '}
-              {preset.setup.settings?.rounds === 'fixed'
-                ? `${preset.setup.settings.plannedRounds ?? 5} rounds`
-                : preset.setup.settings?.rounds === 'open_ended'
-                  ? 'Open-ended rounds'
-                  : 'No rounds'}
-            </Text>
-            <View style={styles.row}>
-              <Button title="Start game →" small onPress={() => onStartPreset(preset)} />
-              <Button title="Edit preset" small secondary onPress={() => onEdit(preset)} />
-              <Button
-                title="Rename"
-                small
-                secondary
-                onPress={() => {
-                  setRenamePreset(preset);
-                  setRenameValue(preset.name);
-                }}
-              />
-              <Button
-                title="Delete"
-                small
-                danger
-                onPress={() =>
-                  Alert.alert(
-                    'Delete Rule preset?',
-                    `${preset.name} will be removed from this device.`,
-                    [
-                      { text: 'Cancel', style: 'cancel' },
-                      {
-                        text: 'Delete',
-                        style: 'destructive',
-                        onPress: () =>
-                          void (async () => {
-                            try {
-                              await runtime.deleteCloudPreset(preset);
-                              await runtime.sessions.deletePreset(preset.id);
-                              setPresets(await runtime.sessions.presets());
-                            } catch (caught) {
-                              setError(message(caught));
-                            }
-                          })(),
-                      },
-                    ],
-                  )
-                }
-              />
+          <Card
+            key={preset.id}
+            style={
+              presetLayout === 'list' ? { paddingVertical: 12, paddingHorizontal: 14 } : undefined
+            }
+          >
+            <View
+              style={presetLayout === 'list' ? [styles.row, { flexWrap: 'nowrap' }] : { gap: 12 }}
+            >
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={styles.heading}>{preset.name}</Text>
+                <Text style={styles.muted}>
+                  {preset.setup.settings?.scoringFormat === 'life' ? 'Life' : 'Score'} ·{' '}
+                  {preset.setup.settings?.rounds === 'fixed'
+                    ? `${preset.setup.settings.plannedRounds ?? 5} rounds`
+                    : preset.setup.settings?.rounds === 'open_ended'
+                      ? 'Open-ended rounds'
+                      : 'No rounds'}
+                </Text>
+              </View>
+              <Button title="Start" small onPress={() => onStartPreset(preset)} />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Edit ${preset.name}`}
+                onPress={() => onEdit(preset)}
+                hitSlop={10}
+              >
+                <SymbolView
+                  name={{ ios: 'pencil', android: 'edit' }}
+                  size={21}
+                  tintColor={colors.ink}
+                />
+              </Pressable>
             </View>
           </Card>
         ))}
-      <Modal
-        visible={Boolean(renamePreset)}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setRenamePreset(null)}
-      >
-        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0006' }}>
-          <Card style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
-            <Text style={styles.heading}>Rename Rule preset</Text>
-            <Field label="Preset name" value={renameValue} onChangeText={setRenameValue} />
-            <Button
-              title="Save name"
-              onPress={async () => {
-                try {
-                  if (!renamePreset) return;
-                  const saved = await runtime.sessions.renamePreset(renamePreset.id, renameValue);
-                  await runtime.saveCloudPreset(saved);
-                  setPresets(await runtime.sessions.presets());
-                  setRenamePreset(null);
-                } catch (caught) {
-                  setError(message(caught));
-                }
-              }}
-            />
-            <Button title="Cancel" secondary onPress={() => setRenamePreset(null)} />
-          </Card>
-        </View>
-      </Modal>
     </ScrollView>
   );
 }

@@ -21,6 +21,20 @@ export const settingsSchema = z.object({
   allowSelfNaming: z.boolean().default(false),
 });
 export type Settings = z.infer<typeof settingsSchema>;
+const settingsPatchSchema = z.object({
+  primaryTrackerId: id.optional(),
+  scoringFormat: settingsSchema.shape.scoringFormat.unwrap().optional(),
+  winRule: settingsSchema.shape.winRule.unwrap().optional(),
+  target: settingsSchema.shape.target.unwrap().optional(),
+  targetMode: settingsSchema.shape.targetMode.unwrap().optional(),
+  threshold: settingsSchema.shape.threshold.unwrap().optional(),
+  allowRestoration: settingsSchema.shape.allowRestoration.unwrap().optional(),
+  plannedRounds: settingsSchema.shape.plannedRounds.unwrap().optional(),
+  joinPolicy: settingsSchema.shape.joinPolicy.unwrap().optional(),
+  scoringMode: settingsSchema.shape.scoringMode.unwrap().optional(),
+  allowOlderEdits: settingsSchema.shape.allowOlderEdits.unwrap().optional(),
+  allowSelfNaming: settingsSchema.shape.allowSelfNaming.unwrap().optional(),
+});
 export const setupSchema = z.object({
   name: gameName.default('Game night'),
   players: z.array(name).max(100).default(['Player 1', 'Player 2']),
@@ -152,7 +166,7 @@ export const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('tiebreak'), scope: z.enum(['all_active', 'tied_leaders']) }),
   z.object({
     type: z.literal('settings'),
-    patch: settingsSchema.partial().omit({ gameType: true, rounds: true }),
+    patch: settingsPatchSchema,
   }),
   z.object({ type: z.literal('pause'), paused: z.boolean() }),
   z.object({
@@ -180,6 +194,7 @@ export const commandSchema = z.discriminatedUnion('type', [
     teamId: id.optional(),
   }),
   z.object({ type: z.literal('add_player'), name, teamId: id.optional() }),
+  z.object({ type: z.literal('remove_player'), playerId: id }),
   z.object({ type: z.literal('add_team'), name }),
   z.object({ type: z.literal('team'), teamId: id, eligible: z.boolean() }),
   z.object({ type: z.literal('assign_team'), playerId: id, teamId: id.nullable() }),

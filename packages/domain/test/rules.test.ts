@@ -45,13 +45,16 @@ function claim(game: Game, identityId: string, playerIndex: number) {
   const actor = { ...host, identityId, deviceId: identityId };
   game = act(
     game,
-    { type: 'join', code: 'ABC234', name: game.players[playerIndex]!.name, role: 'player' },
+    {
+      type: 'join',
+      code: 'ABC234',
+      name: game.players[playerIndex]!.name,
+      role: 'player',
+      claimPlayerId: game.players[playerIndex]!.id,
+    },
     actor,
   );
-  return {
-    game: act(game, { type: 'review_join', requestId: game.requests.at(-1)!.id, approve: true }),
-    actor,
-  };
+  return { game, actor };
 }
 
 it('requires explicit zeros, preserves Not played, and limits tied-leader tiebreak eligibility', () => {
@@ -105,12 +108,17 @@ it('keeps pending revisions, separates provisional totals, and protects host-ent
   expect(() => score(game, 1, 50, {}, actor)).toThrow('only for yourself');
 });
 
-it('requires host approval for name claims even under open or closed admission', () => {
+it('does not treat a matching display name as a claim of the roster player', () => {
   let game = shared();
   const actor: Actor = { identityId: 'intruder', deviceId: 'other', epoch: 1 };
   game = act(game, { type: 'join', code: 'ABC234', name: 'Ada', role: 'player' }, actor);
-  expect(game.members.some((member) => member.identityId === actor.identityId)).toBe(false);
-  expect(() => score(game, 0, 999, {}, actor)).toThrow('Join this game');
+  const joinedPlayerId = game.members.find(
+    (member) => member.identityId === actor.identityId,
+  )?.playerId;
+  expect(joinedPlayerId).toBeTruthy();
+  expect(joinedPlayerId).not.toBe(game.players[0]!.id);
+  expect(game.players).toHaveLength(3);
+  expect(() => score(game, 0, 999, {}, actor)).toThrow('only for yourself');
   game = act(game, { type: 'settings', patch: { joinPolicy: 'closed' } });
   expect(() =>
     act(

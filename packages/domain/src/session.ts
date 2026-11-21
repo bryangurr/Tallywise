@@ -295,6 +295,21 @@ export function applyOperation(input: Game, actor: Actor, raw: unknown): Game {
     case 'add_player':
       addPlayer(game, command.name, operation.id, command.teamId);
       break;
+    case 'remove_player': {
+      ensure(host, 'forbidden', 'Only the host can remove a player.');
+      const player = findPlayer(game, command.playerId);
+      game.players = game.players.filter((item) => item.id !== player.id);
+      game.scores = game.scores.filter((score) => score.subjectId !== player.id);
+      for (const round of game.rounds)
+        round.subjects = round.subjects.filter((subjectId) => subjectId !== player.id);
+      for (const team of game.teams) if (team.submitterId === player.id) team.submitterId = null;
+      for (const member of game.members)
+        if (member.playerId === player.id) {
+          member.playerId = null;
+          if (member.role !== 'host') member.role = 'spectator';
+        }
+      break;
+    }
     case 'add_team': {
       ensure(
         game.settings.gameType === 'team',
@@ -698,13 +713,12 @@ function joinGame(
   );
   if (canRead(game, actor.identityId)) return;
   const claim =
-    command.role === 'player'
-      ? command.claimPlayerId
-        ? findPlayer(game, command.claimPlayerId)
-        : game.players.find(
-            (player) => player.name.toLocaleLowerCase() === command.name.toLocaleLowerCase(),
-          )
+    command.role === 'player' && command.claimPlayerId
+      ? findPlayer(game, command.claimPlayerId)
       : undefined;
+  const alreadyClaimed = Boolean(
+    claim && game.members.some((member) => member.playerId === claim.id),
+  );
   ensure(
     game.settings.joinPolicy !== 'closed' || claim,
     'joining_closed',
@@ -717,7 +731,7 @@ function joinGame(
     'pending_join',
     'Your request is awaiting host approval.',
   );
-  if (game.settings.joinPolicy === 'approval_required' || claim)
+  if (game.settings.joinPolicy === 'approval_required' || alreadyClaimed)
     game.requests.push({
       id: operation.id,
       identityId: actor.identityId,
@@ -726,7 +740,7 @@ function joinGame(
       claimPlayerId: claim?.id ?? null,
       status: 'pending',
     });
-  else admit(game, actor.identityId, command.name, command.role, null, operation.id);
+  else admit(game, actor.identityId, command.name, command.role, claim?.id ?? null, operation.id);
 }
 function admit(
   game: Game,

@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import QRCode from 'react-native-qrcode-svg';
+import { SymbolView } from 'expo-symbols';
 import {
   calculatedResult,
   canSubmitFor,
@@ -38,6 +39,7 @@ import {
   Field,
   integerInput,
   message,
+  SheetHandle,
   styles,
 } from './ui';
 import { Controls } from './Controls';
@@ -234,14 +236,6 @@ export function GameScreen({
     ? `${process.env.EXPO_PUBLIC_JOIN_URL}/?code=${game.invitation}`
     : `tallywise://join?code=${game.invitation}`;
   const pendingRequests = game.requests.filter((request) => request.status === 'pending').length;
-  const statusLabel =
-    game.lifecycle === 'confirmed'
-      ? 'Finished'
-      : game.paused
-        ? 'Paused'
-        : round
-          ? `Round ${round.number}${game.settings.rounds === 'fixed' ? ` of ${game.settings.plannedRounds}` : ''}`
-          : 'In play';
   async function openInvitationOptions() {
     let invitationGame = game;
     if (!game.shared) {
@@ -342,8 +336,14 @@ export function GameScreen({
   return (
     <>
       {settingsOpen ? (
-        <Modal animationType="slide" onRequestClose={() => setSettingsOpen(false)}>
+        <Modal
+          animationType="slide"
+          presentationStyle="pageSheet"
+          allowSwipeDismissal
+          onRequestClose={() => setSettingsOpen(false)}
+        >
           <SafeAreaView style={styles.page}>
+            <SheetHandle onDismiss={() => setSettingsOpen(false)} />
             <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
               <View style={styles.between}>
                 <Text style={styles.title}>Game settings</Text>
@@ -352,18 +352,35 @@ export function GameScreen({
               <View style={styles.row}>
                 {(
                   [
-                    ['people', '♙', 'People'],
-                    ['rules', '⚙', 'Table rules'],
-                    ['adjustments', '✎', 'Adjustments'],
+                    ['people', 'person.2', 'groups', 'People'],
+                    ['rules', 'gearshape', 'settings', 'Table rules'],
+                    ['adjustments', 'slider.horizontal.3', 'tune', 'Adjustments'],
                   ] as const
-                ).map(([key, icon, label]) => (
-                  <Button
+                ).map(([key, iosIcon, androidIcon, label]) => (
+                  <Pressable
                     key={key}
-                    title={`${icon}  ${label}${key === 'people' && pendingRequests ? ` · ${pendingRequests}` : ''}`}
-                    small
-                    secondary={settingsTab !== key}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: settingsTab === key }}
                     onPress={() => setSettingsTab(key)}
-                  />
+                    style={[
+                      styles.row,
+                      {
+                        padding: 10,
+                        borderRadius: 12,
+                        backgroundColor: settingsTab === key ? colors.green : colors.white,
+                      },
+                    ]}
+                  >
+                    <SymbolView
+                      name={{ ios: iosIcon, android: androidIcon }}
+                      size={18}
+                      tintColor={colors.ink}
+                    />
+                    <Text style={styles.body}>
+                      {label}
+                      {key === 'people' && pendingRequests ? ` · ${pendingRequests}` : ''}
+                    </Text>
+                  </Pressable>
                 ))}
               </View>
               {host && settingsTab === 'people' && (
@@ -409,29 +426,53 @@ export function GameScreen({
           </SafeAreaView>
         </Modal>
       ) : (
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <View style={styles.between}>
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          stickyHeaderIndices={[0]}
+        >
+          <View style={[styles.between, { backgroundColor: colors.paper, paddingVertical: 8 }]}>
             <Button title="‹ My games" small secondary onPress={onBack} />
-            <View style={styles.row}>
-              <Button title="Podium" small secondary onPress={() => setPodiumOpen(true)} />
-              <Button title="Share" small secondary onPress={openInvitationOptions} />
-              {host && (
-                <Button
-                  title={`Settings${pendingRequests ? ` · ${pendingRequests}` : ''}`}
-                  small
-                  secondary
-                  onPress={() => {
-                    setSettingsTab('people');
-                    setSettingsOpen(true);
-                  }}
+            <View style={[styles.row, { flexWrap: 'nowrap' }]}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Podium"
+                onPress={() => setPodiumOpen(true)}
+                hitSlop={10}
+              >
+                <SymbolView
+                  name={{ ios: 'trophy', android: 'emoji_events' }}
+                  size={23}
+                  tintColor={colors.ink}
                 />
-              )}
-            </View>
-          </View>
-          <View style={styles.between}>
-            <Text style={styles.title}>{game.name}</Text>
-            <View style={styles.pill}>
-              <Text style={styles.muted}>{statusLabel}</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Share"
+                onPress={openInvitationOptions}
+                hitSlop={10}
+              >
+                <SymbolView
+                  name={{ ios: 'square.and.arrow.up', android: 'share' }}
+                  size={23}
+                  tintColor={colors.ink}
+                />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Settings${pendingRequests ? `, ${pendingRequests} pending` : ''}`}
+                onPress={() => {
+                  setSettingsTab('people');
+                  setSettingsOpen(true);
+                }}
+                hitSlop={10}
+              >
+                <SymbolView
+                  name={{ ios: 'gearshape', android: 'settings' }}
+                  size={23}
+                  tintColor={colors.ink}
+                />
+              </Pressable>
             </View>
           </View>
           {!online && (
@@ -761,8 +802,14 @@ export function GameScreen({
         />
       )}
       {finishOpen && (
-        <Modal animationType="slide" onRequestClose={() => setFinishOpen(false)}>
+        <Modal
+          animationType="slide"
+          presentationStyle="pageSheet"
+          allowSwipeDismissal
+          onRequestClose={() => setFinishOpen(false)}
+        >
           <SafeAreaView style={styles.page}>
+            <SheetHandle onDismiss={() => setFinishOpen(false)} />
             <ScrollView contentContainerStyle={styles.content}>
               <Button title="Close" secondary onPress={() => setFinishOpen(false)} />
               <FinishGame
@@ -803,6 +850,7 @@ function Podium({ rows, onClose }: { rows: ReturnType<typeof leaderboard>; onClo
       onRequestClose={onClose}
     >
       <SafeAreaView style={styles.page}>
+        <SheetHandle onDismiss={onClose} />
         <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.between}>
             <Text style={styles.title}>Podium</Text>
@@ -841,8 +889,14 @@ function InvitationSheet({
   onRotate: () => void;
 }) {
   return (
-    <Modal animationType="slide" onRequestClose={onClose}>
+    <Modal
+      animationType="slide"
+      presentationStyle="pageSheet"
+      allowSwipeDismissal
+      onRequestClose={onClose}
+    >
       <SafeAreaView style={styles.page}>
+        <SheetHandle onDismiss={onClose} />
         <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.between}>
             <Text style={styles.title}>Invitation</Text>
@@ -978,6 +1032,7 @@ function PendingScoreSheet({
             { maxHeight: '78%', borderTopLeftRadius: 24, borderTopRightRadius: 24 },
           ]}
         >
+          <SheetHandle onDismiss={onClose} />
           <ScrollView contentContainerStyle={styles.content}>
             <View style={styles.between}>
               <Text style={styles.title}>Pending score</Text>
@@ -1039,6 +1094,7 @@ function ScoreDetailSheet({
             { maxHeight: '78%', borderTopLeftRadius: 24, borderTopRightRadius: 24 },
           ]}
         >
+          <SheetHandle onDismiss={onClose} />
           <ScrollView contentContainerStyle={styles.content}>
             <View style={styles.between}>
               <Text style={styles.title}>Score entry</Text>
@@ -1089,55 +1145,49 @@ function HistoryGrid({
   const rounds = game.rounds;
   const valueFor = (subjectId: string, roundNumber: number) =>
     roundValue(game, subjectId, primary, roundNumber);
-  const cell = (subjectId: string, value: number | 'Not played' | null, roundNumber?: number) => {
-    const score =
-      roundNumber === undefined
-        ? active.find((item) => item.subjectId === subjectId && item.id === entryScoreId)
-        : active.find((item) => item.subjectId === subjectId && item.round === roundNumber);
-    if (typeof value === 'number') {
-      const total = (totals.get(subjectId) ?? 0) + value;
-      totals.set(subjectId, total);
-      const record = score;
-      return (
-        <Pressable
-          key={subjectId}
-          accessibilityRole={record ? 'button' : undefined}
-          onPress={record ? () => onInspect(record) : undefined}
-          style={{ width: 136, padding: 10, borderLeftWidth: 1, borderColor: colors.line }}
-        >
-          <Text style={styles.body}>
-            {value >= 0 ? '+' : ''}
-            {value} → {total}
-          </Text>
-        </Pressable>
-      );
+  const orderedByRound = (roundNumber: number | null) =>
+    Object.fromEntries(
+      list.map((subject) => [
+        subject.id,
+        active
+          .filter((score) => score.subjectId === subject.id && score.round === roundNumber)
+          .sort(
+            (a, b) => sequenceTime(a).localeCompare(sequenceTime(b)) || a.id.localeCompare(b.id),
+          ),
+      ]),
+    ) as Record<string, Score[]>;
+  const sequenceTime = (score: Score) => {
+    let origin = score;
+    while (origin.replacesId) {
+      const replaced = game.scores.find((item) => item.id === origin.replacesId);
+      if (!replaced) break;
+      origin = replaced;
     }
-    const subject = list.find((item) => item.id === subjectId)!;
-    const label =
-      value === 'Not played' || (roundNumber !== undefined && roundNumber < subject.joinedRound)
-        ? 'Not played'
-        : 'No score yet';
-    return (
-      <View
-        key={subjectId}
-        style={{ width: 136, padding: 10, borderLeftWidth: 1, borderColor: colors.line }}
-      >
-        <Text style={styles.muted}>{label}</Text>
-      </View>
-    );
+    return origin.at;
   };
-  let entryScoreId = '';
-  const entry = (score: Score) => {
-    entryScoreId = score.id;
-    const total = (totals.get(score.subjectId) ?? 0) + score.value;
-    totals.set(score.subjectId, total);
-    return (
-      <View key={score.id} style={styles.row}>
-        <Text style={[styles.muted, { width: 92 }]}>
-          {new Date(score.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
-        </Text>
-        {list.map((subject) =>
-          subject.id === score.subjectId ? (
+  const renderSequence = (scoresBySubject: Record<string, Score[]>, key: string) => {
+    const length = Math.max(0, ...Object.values(scoresBySubject).map((scores) => scores.length));
+    return Array.from({ length }, (_, index) => (
+      <View key={`${key}:${index}`} style={styles.row}>
+        <Text style={[styles.muted, { width: 92 }]}>{index + 1}</Text>
+        {list.map((subject) => {
+          const score = scoresBySubject[subject.id]?.[index];
+          if (!score)
+            return (
+              <View
+                key={subject.id}
+                style={{
+                  width: 136,
+                  height: 58,
+                  padding: 10,
+                  borderLeftWidth: 1,
+                  borderColor: colors.line,
+                }}
+              />
+            );
+          const total = (totals.get(subject.id) ?? 0) + score.value;
+          totals.set(subject.id, total);
+          return (
             <Pressable
               key={subject.id}
               accessibilityRole="button"
@@ -1146,18 +1196,14 @@ function HistoryGrid({
             >
               <Text style={styles.body}>
                 {score.value >= 0 ? '+' : ''}
-                {score.value} → {total}
+                {score.value}
               </Text>
+              <Text style={styles.muted}>= {total}</Text>
             </Pressable>
-          ) : (
-            <View
-              key={subject.id}
-              style={{ width: 136, padding: 10, borderLeftWidth: 1, borderColor: colors.line }}
-            />
-          ),
-        )}
+          );
+        })}
       </View>
-    );
+    ));
   };
   return (
     <Card style={{ paddingHorizontal: 12 }}>
@@ -1200,17 +1246,29 @@ function HistoryGrid({
                       Round {round.number}
                       {round.kind === 'tiebreak' ? ' · Tiebreak' : ''}
                     </Text>
-                    <View style={styles.row}>
-                      <Text style={[styles.muted, { width: 92 }]}>Scores</Text>
-                      {list.map((subject) =>
-                        cell(subject.id, valueFor(subject.id, round.number), round.number),
-                      )}
-                    </View>
+                    {renderSequence(orderedByRound(round.number), `round:${round.number}`)}
                   </View>
                 ))
-              : [...active]
-                  .sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id))
-                  .map((score) => entry(score))}
+              : renderSequence(orderedByRound(null), 'all')}
+            <View style={styles.row}>
+              <Text style={[styles.label, { width: 92 }]}>Total</Text>
+              {list.map((subject) => {
+                const total = totals.get(subject.id) ?? tracker?.startingValue ?? 0;
+                return (
+                  <View
+                    key={subject.id}
+                    style={{
+                      width: 136,
+                      padding: 10,
+                      borderLeftWidth: 1,
+                      borderColor: colors.line,
+                    }}
+                  >
+                    <Text style={styles.heading}>{total}</Text>
+                  </View>
+                );
+              })}
+            </View>
           </View>
         </ScrollView>
       </ScrollView>
@@ -1327,45 +1385,74 @@ function ScoreEditor({
   onClose: () => void;
   onSubmit: (command: Command) => Promise<void>;
 }) {
-  const [trackerId, setTrackerId] = useState(score?.trackerId ?? game.settings.primaryTrackerId);
+  const [trackerId] = useState(score?.trackerId ?? game.settings.primaryTrackerId);
   const [value, setValue] = useState(score ? String(score.value) : '');
   const [error, setError] = useState<string | null>(null);
+  const close = () => {
+    const changed = value !== (score ? String(score.value) : '');
+    if (!changed) return onClose();
+    Alert.alert('Discard score change?', 'Your unsaved score change will be lost.', [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: onClose },
+    ]);
+  };
+  const submit = async () => {
+    setError(null);
+    try {
+      await onSubmit({
+        type: 'score',
+        subjectId,
+        trackerId,
+        value: integerInput(value.replace(/^\+/, '')),
+        ...(roundNumber ? { round: roundNumber } : {}),
+        ...(score ? { replacesId: score.id, round: score.round } : {}),
+      });
+    } catch (error) {
+      setError(error instanceof GameError ? error.message : message(error));
+    }
+  };
   return (
     <Modal
       animationType="slide"
       presentationStyle="pageSheet"
       allowSwipeDismissal
-      onRequestClose={onClose}
+      onRequestClose={close}
     >
       <SafeAreaView style={styles.page}>
+        <SheetHandle onDismiss={close} />
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <Button title="× Close" secondary onPress={onClose} />
-          <Text style={styles.title}>{score ? 'Make it right.' : 'Every point counts.'}</Text>
+          <View style={styles.between}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+              onPress={close}
+              style={{ padding: 8 }}
+            >
+              <SymbolView
+                name={{ ios: 'xmark', android: 'close' }}
+                size={22}
+                tintColor={colors.ink}
+              />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Record score"
+              onPress={() => void submit()}
+              style={{ padding: 8 }}
+            >
+              <SymbolView
+                name={{ ios: 'checkmark', android: 'check' }}
+                size={22}
+                tintColor={colors.ink}
+              />
+            </Pressable>
+          </View>
           <Text style={styles.heading}>
             {subjects(game).find((subject) => subject.id === subjectId)?.name}
           </Text>
-          {(roundNumber ?? score?.round) && (
-            <Text style={styles.label}>Round {roundNumber ?? score?.round}</Text>
-          )}
-          <Text style={styles.muted}>
-            {score
-              ? 'Enter the corrected signed change. The original stays in history.'
-              : 'Enter a signed change, such as +5 points or -3 life, rather than a new total.'}
+          <Text style={styles.title}>
+            {leaderboard(game).find((row) => row.subjectId === subjectId)?.total ?? 0}
           </Text>
-          {score?.replacesId && game.scores.find((item) => item.id === score.replacesId) && (
-            <CorrectedScoreCard
-              original={game.scores.find((item) => item.id === score.replacesId)!}
-              current={score}
-            />
-          )}
-          <Choices
-            label="Tracker"
-            options={game.trackers
-              .filter((tracker) => !score || tracker.id === score.trackerId)
-              .map((tracker) => ({ value: tracker.id, label: tracker.name }))}
-            value={trackerId}
-            onChange={setTrackerId}
-          />
           <Field
             label="Score change"
             value={value}
@@ -1373,43 +1460,49 @@ function ScoreEditor({
             keyboardType="number-pad"
             autoFocus
           />
-          <Button
-            title={value.startsWith('-') ? '− Negative' : '+ Positive'}
-            secondary
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              value.startsWith('-') ? 'Negative sign selected' : 'Positive sign selected'
+            }
             onPress={() =>
               setValue(value.startsWith('-') ? value.slice(1) : `-${value.replace(/^\+/, '')}`)
             }
-          />
-          <View style={styles.row}>
-            {[-10, -5, -1, 1, 5, 10].map((change) => (
-              <Button
-                key={change}
-                title={change > 0 ? `+${change}` : String(change)}
-                small
-                secondary
-                onPress={() => setValue(String((Number(value) || 0) + change))}
-              />
-            ))}
-          </View>
-          <ErrorText error={error} />
-          <Button
-            title={score ? 'Save correction' : 'Record score'}
-            onPress={async () => {
-              setError(null);
-              try {
-                await onSubmit({
-                  type: 'score',
-                  subjectId,
-                  trackerId,
-                  value: integerInput(value.replace(/^\+/, '')),
-                  ...(roundNumber ? { round: roundNumber } : {}),
-                  ...(score ? { replacesId: score.id, round: score.round } : {}),
-                });
-              } catch (error) {
-                setError(error instanceof GameError ? error.message : message(error));
-              }
+            style={{
+              width: 156,
+              height: 48,
+              borderRadius: 14,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: value.startsWith('-') ? colors.red : colors.green,
             }}
-          />
+          >
+            <Text
+              style={[styles.body, { color: value.startsWith('-') ? colors.white : colors.ink }]}
+            >
+              {value.startsWith('-') ? '− Negative' : '+ Positive'}
+            </Text>
+          </Pressable>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={[styles.row, { flexWrap: 'nowrap' }]}>
+              {[-10, -5, -1, 1, 5, 10].map((change) => (
+                <Button
+                  key={change}
+                  title={change > 0 ? `+${change}` : String(change)}
+                  small
+                  secondary
+                  danger={change < 0}
+                  onPress={() => setValue(String((Number(value) || 0) + change))}
+                />
+              ))}
+            </View>
+          </ScrollView>
+          <ErrorText error={error} />
+          <Button title={score ? 'Save correction' : 'Record score'} onPress={submit} />
         </ScrollView>
       </SafeAreaView>
     </Modal>
@@ -1487,10 +1580,9 @@ function FinishGame({
         subjects(game)
           .filter((subject) => result.winners.includes(subject.id))
           .map((subject) => (
-            <Button
+            <Pressable
               key={subject.id}
-              title={`${winners.includes(subject.id) ? '✓ ' : ''}${subject.name}`}
-              secondary
+              accessibilityRole="button"
               onPress={() =>
                 setWinners(
                   winners.includes(subject.id)
@@ -1498,7 +1590,17 @@ function FinishGame({
                     : [...winners, subject.id],
                 )
               }
-            />
+              style={[styles.row, { padding: 12, borderRadius: 12, backgroundColor: colors.white }]}
+            >
+              {winners.includes(subject.id) && (
+                <SymbolView
+                  name={{ ios: 'checkmark', android: 'check' }}
+                  size={18}
+                  tintColor={colors.ink}
+                />
+              )}
+              <Text style={styles.body}>{subject.name}</Text>
+            </Pressable>
           ))}
       <Button
         title="Confirm game end"

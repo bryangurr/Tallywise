@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { SymbolView } from 'expo-symbols';
 import type { Game, Setup, Settings } from '@tallywise/domain';
 import type { Preset, SavedPlayer } from '@tallywise/client';
 import type { Runtime } from './runtime';
@@ -230,7 +231,60 @@ export function SetupScreen({
           <Text style={styles.label}>
             {step === 'name' ? '1 of 3' : step === 'rules' ? '2 of 3' : '3 of 3'}
           </Text>
-          {step === 'rules' && (
+          {presetId && (
+            <View style={styles.row}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Rename Rule preset"
+                onPress={() => {
+                  setRenameId(`preset:${presetId}`);
+                  setRenameValue(presetName);
+                }}
+                hitSlop={10}
+              >
+                <SymbolView
+                  name={{ ios: 'pencil', android: 'edit' }}
+                  size={21}
+                  tintColor="#203C35"
+                />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Delete Rule preset"
+                onPress={() =>
+                  Alert.alert(
+                    'Delete Rule preset?',
+                    `${presetName} will be removed from this device.`,
+                    [
+                      { text: 'Cancel', style: 'cancel' },
+                      {
+                        text: 'Delete',
+                        style: 'destructive',
+                        onPress: () => {
+                          void perform(async () => {
+                            const preset = (await runtime.sessions.presets()).find(
+                              (item) => item.id === presetId,
+                            );
+                            if (preset) await runtime.deleteCloudPreset(preset);
+                            await runtime.sessions.deletePreset(presetId);
+                            onBack();
+                          });
+                        },
+                      },
+                    ],
+                  )
+                }
+                hitSlop={10}
+              >
+                <SymbolView
+                  name={{ ios: 'trash', android: 'delete' }}
+                  size={21}
+                  tintColor="#AA4539"
+                />
+              </Pressable>
+            </View>
+          )}
+          {step === 'rules' && !presetId && (
             <Button title="Rule presets" secondary small onPress={() => setModal('presets')} />
           )}
         </View>
@@ -246,7 +300,7 @@ export function SetupScreen({
               }}
               maxLength={80}
             />
-            <Button title="Continue to rules →" onPress={() => setStep('rules')} />
+            <Button title="Continue to rules" onPress={() => setStep('rules')} />
           </>
         ) : step === 'rules' ? (
           <>
@@ -343,7 +397,7 @@ export function SetupScreen({
                 }
               />
             ) : (
-              <Button title="Continue to players and teams →" onPress={() => setStep('players')} />
+              <Button title="Continue to players and teams" onPress={() => setStep('players')} />
             )}
           </>
         ) : (
@@ -579,7 +633,7 @@ export function SetupScreen({
             )}
             <ErrorText error={error} />
             <Button
-              title="Start game →"
+              title="Start game"
               disabled={gameType === 'individual' && players.length === 0}
               onPress={() =>
                 perform(async () => onCreated(await runtime.sessions.create(buildSetup())))
