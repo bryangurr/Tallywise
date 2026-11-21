@@ -29,7 +29,7 @@ Keep the existing build command and dependency installation. Cloudflare's defaul
 
 Optional production build variables are `VITE_IOS_APP_URL`, `VITE_ANDROID_APP_URL`, `VITE_IOS_TEAM_ID`, and `VITE_ANDROID_SHA256_CERT_FINGERPRINT`. Only set real production values. These Vite variables are embedded in the public site and must not contain secrets.
 
-The Cloudflare Git integration handles the Pages deployment. The GitHub Actions workflow does not use `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_PAGES_PROJECT_NAME`, or `CLOUDFLARE_API_TOKEN`; remove those unused repository settings and revoke the unused API token after confirming the Git integration deploys successfully.
+The Cloudflare Git integration handles the Pages deployment. GitHub Actions no longer uses the repository variables `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_PAGES_PROJECT_NAME`, `VITE_SUPABASE_URL`, or `VITE_SUPABASE_ANON_KEY`, nor the `CLOUDFLARE_API_TOKEN` secret. Remove those unused GitHub settings and revoke the Cloudflare API token. Keep the `VITE_` variables in Cloudflare Pages.
 
 ## Supabase
 
