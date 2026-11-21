@@ -1,47 +1,52 @@
 # Production deployment
 
-`.github/workflows/deploy-production.yml` deploys both production targets after every push to `main`. It can also be started manually from the repository's Actions tab.
+Pushes to `main` deploy both production targets:
+
+- The existing `tallywise` Cloudflare Pages project builds the invitation site through its GitHub integration.
+- `.github/workflows/deploy-production.yml` applies Supabase migrations and deploys Edge Functions.
 
 ## Cloudflare Pages
 
-Create a Cloudflare Pages project for the `apps/join` invitation site using **Direct Upload**. Set the project's production branch to `main`. Do not connect Cloudflare's Git integration: Pages Git integration and Wrangler Direct Upload cannot be used together for the same project.
+Use the existing Git-connected `tallywise` Pages project. In **Workers & Pages → tallywise → Settings → Builds & deployments**, configure:
 
-In the GitHub repository, add these Actions repository variables:
+| Setting                          | Value                                             |
+| -------------------------------- | ------------------------------------------------- |
+| Git repository                   | `bryangurr/Tallywise`                             |
+| Production branch                | `main`                                            |
+| Automatic production deployments | Enabled                                           |
+| Root directory                   | Repository root (leave blank)                     |
+| Build command                    | `npm ci --legacy-peer-deps && npm run build:join` |
+| Build output directory           | `apps/join/dist`                                  |
 
-| Variable                               | Value                                                        |
-| -------------------------------------- | ------------------------------------------------------------ |
-| `CLOUDFLARE_ACCOUNT_ID`                | The Cloudflare account ID that owns the Pages project        |
-| `CLOUDFLARE_PAGES_PROJECT_NAME`        | The exact Pages project name                                 |
-| `VITE_SUPABASE_URL`                    | Supabase project URL used by browser guest sessions          |
-| `VITE_SUPABASE_ANON_KEY`               | Supabase publishable/anon key used by browser guest sessions |
-| `VITE_IOS_APP_URL`                     | Optional iOS App Store URL                                   |
-| `VITE_ANDROID_APP_URL`                 | Optional Google Play URL                                     |
-| `VITE_IOS_TEAM_ID`                     | Optional real Apple team ID for associated-domain output     |
-| `VITE_ANDROID_SHA256_CERT_FINGERPRINT` | Optional real Android signing certificate fingerprint        |
+In **Settings → Environment variables**, add these build variables for the production environment:
 
-Add this Actions repository secret:
+| Variable                  | Value                                         |
+| ------------------------- | --------------------------------------------- |
+| `SKIP_DEPENDENCY_INSTALL` | `1`                                           |
+| `VITE_SUPABASE_URL`       | Supabase project URL                          |
+| `VITE_SUPABASE_ANON_KEY`  | Supabase publishable key (`sb_publishable_…`) |
 
-| Secret                 | Value                                                       |
-| ---------------------- | ----------------------------------------------------------- |
-| `CLOUDFLARE_API_TOKEN` | API token with Cloudflare Pages Edit access for the account |
+`SKIP_DEPENDENCY_INSTALL=1` prevents Pages from running its own dependency install before the build command. The build command installs the workspace dependencies with the required npm peer-dependency setting. Cloudflare's default Node.js 22 build image satisfies this repository's Node.js requirement.
 
-The build outputs to `apps/join/dist`. Set the Supabase URL and publishable/anon key so the browser can create account-free guest sessions and use the `game-api` Edge Function. The anon key is public by design; never use the service-role key here. Store URLs and app association values are optional; only provide the real production values. These values are embedded in the public static site and must not contain secrets.
+Optional production build variables are `VITE_IOS_APP_URL`, `VITE_ANDROID_APP_URL`, `VITE_IOS_TEAM_ID`, and `VITE_ANDROID_SHA256_CERT_FINGERPRINT`. Only set real production values. These Vite variables are embedded in the public site and must not contain secrets.
+
+The Cloudflare Git integration handles the Pages deployment. The GitHub Actions workflow does not use `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_PAGES_PROJECT_NAME`, or `CLOUDFLARE_API_TOKEN`; remove those unused repository settings and revoke the unused API token after confirming the Git integration deploys successfully.
 
 ## Supabase
 
-The Supabase job applies unapplied files in `supabase/migrations/` and deploys the Edge Functions configured in `supabase/config.toml`.
+The GitHub Actions job applies unapplied files in `supabase/migrations/` and deploys the Edge Functions configured in `supabase/config.toml` after each push to `main`. It can also be started manually from the Actions tab on `main`.
 
-Add these Actions repository variables:
+Add this Actions **repository variable**:
 
 | Variable              | Value                                                            |
 | --------------------- | ---------------------------------------------------------------- |
 | `SUPABASE_PROJECT_ID` | `tawzgksangcegvonmmjl` (the linked Tallywise production project) |
 
-Add these Actions repository secrets:
+Add these Actions **repository secrets**:
 
-| Secret                  | Value                                                                  |
-| ----------------------- | ---------------------------------------------------------------------- |
-| `SUPABASE_ACCESS_TOKEN` | A Supabase personal access token with access to the production project |
-| `SUPABASE_DB_PASSWORD`  | The database password for that project                                 |
+| Secret                  | Value                                                                                                                                    |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `SUPABASE_ACCESS_TOKEN` | A personal access token scoped to this project, with Project Settings, API Keys, and API Key Secrets Read plus Edge Functions Read-write |
+| `SUPABASE_DB_PASSWORD`  | The database password for that project                                                                                                   |
 
-The token and password are consumed only by the Supabase deployment job. Review each database migration before merging it to `main`; successful migrations and function deployments affect the production project.
+Review each database migration before merging it to `main`; successful migrations and function deployments affect the production project.
