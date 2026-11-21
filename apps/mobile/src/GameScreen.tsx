@@ -173,6 +173,11 @@ export function GameScreen({
     const timer = setTimeout(() => setJoinBanner(null), 8000);
     return () => clearTimeout(timer);
   }, [joinBanner]);
+  useEffect(() => {
+    if (!resumeShare || !record) return;
+    onShareResumed();
+    void openInvitationOptions();
+  }, [resumeShare, record?.game.id]);
   if (!record)
     return (
       <View style={styles.content}>
@@ -279,11 +284,6 @@ export function GameScreen({
       ]);
     }
   }
-  useEffect(() => {
-    if (!resumeShare || !record) return;
-    onShareResumed();
-    void openInvitationOptions();
-  }, [resumeShare, record?.game.id]);
   async function closeOpenRound() {
     if (game.scores.some((score) => score.round === round?.number && score.status === 'pending')) {
       setSettingsTab('people');
