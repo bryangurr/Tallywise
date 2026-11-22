@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** complete
+**Status:** ready-for-human
 
 - [x] Each preset card has a pencil action that opens that Rule preset's edit page.
 - [x] The edit page supports renaming and has a trash icon in the top-right corner.

@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** complete
+**Status:** ready-for-human
 
 - [x] The active-game header stays at the top while the user scrolls.
 - [x] The header shows “‹ My Games” on the left and Podium, Share, and Settings icons on the right, in that order.

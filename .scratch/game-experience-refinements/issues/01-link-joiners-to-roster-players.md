@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** complete
+**Status:** ready-for-human
 
 - [x] App and browser join flows let a joiner select an existing roster Player or enter a name for a new Player.
 - [x] Linking an unclaimed roster Player does not require claim-specific host approval.
