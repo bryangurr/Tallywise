@@ -40,6 +40,11 @@ export interface SavedPlayer {
   name: string;
   lastUsedAt?: string;
 }
+export interface GameDeletionRejection {
+  gameId: string;
+  gameName: string;
+  message: string;
+}
 export type SavedPlayerSort = 'recent' | 'alphabetical';
 export interface Transport {
   invitation?(code: string): Promise<{
@@ -90,8 +95,9 @@ export class GameSessions {
     return next;
   }
   async list() {
+    const tombstones = await this.pendingDeletionIds();
     const records = (await this.store.list<SavedGame>('game:')).filter(
-      (record) => record.ownerId === this.actor.identityId,
+      (record) => record.ownerId === this.actor.identityId && !tombstones.has(record.game.id),
     );
     const migrationTime = new Date().toISOString();
     const migrated = records.map((record) => {
@@ -119,7 +125,7 @@ export class GameSessions {
     );
     return record;
   }
-  deleteGame(gameId: string) {
+  deleteGame(gameId: string, options: { offline?: boolean } = {}) {
     return this.serial(async () => {
       const record = await this.resume(gameId);
       ensure(
@@ -132,12 +138,82 @@ export class GameSessions {
         'invalid_state',
         'Only Ongoing games can be deleted.',
       );
+      if ((record.game.shared || record.cloud) && options.offline) {
+        await this.store.set([
+          { key: 'deletion:' + gameId, value: { gameId, queuedAt: new Date().toISOString() } },
+        ]);
+        this.notify();
+        return;
+      }
       if (record.game.shared || record.cloud) {
         ensure(this.transport, 'offline', 'Connect to delete this game.');
-        await this.transport.delete(gameId, this.actor);
+        try {
+          await this.transport.delete(gameId, this.actor);
+        } catch (error) {
+          if (error instanceof GameError && error.code === 'not_found') {
+            // Deleting an already-absent remote game has the same final state.
+          } else if (
+            error instanceof GameError &&
+            (error.code === 'forbidden' || error.code === 'invalid_state')
+          ) {
+            throw error;
+          } else {
+            await this.store.set([
+              { key: 'deletion:' + gameId, value: { gameId, queuedAt: new Date().toISOString() } },
+            ]);
+            this.notify();
+            return;
+          }
+        }
       }
       await this.store.remove('game:' + gameId);
+      await this.store.remove('deletion:' + gameId);
       this.notify();
+    });
+  }
+  async hasPendingDeletion(gameId: string) {
+    return (await this.store.get<{ gameId: string }>('deletion:' + gameId)) !== null;
+  }
+  async hasPendingDeletions() {
+    return (await this.store.list<{ gameId: string }>('deletion:')).length > 0;
+  }
+  async syncPendingDeletions(): Promise<GameDeletionRejection[]> {
+    return this.serial(async () => {
+      if (!this.transport) return [];
+      const pending = await this.store.list<{ gameId: string }>('deletion:');
+      const rejected: GameDeletionRejection[] = [];
+      for (const deletion of pending) {
+        const record = await this.store.get<SavedGame>('game:' + deletion.gameId);
+        if (!record) {
+          await this.store.remove('deletion:' + deletion.gameId);
+          continue;
+        }
+        try {
+          await this.transport.delete(deletion.gameId, this.actor);
+          await this.store.remove('game:' + deletion.gameId);
+          await this.store.remove('deletion:' + deletion.gameId);
+          this.notify();
+        } catch (error) {
+          if (error instanceof GameError && error.code === 'not_found') {
+            await this.store.remove('game:' + deletion.gameId);
+            await this.store.remove('deletion:' + deletion.gameId);
+            this.notify();
+          } else if (
+            error instanceof GameError &&
+            (error.code === 'forbidden' || error.code === 'invalid_state')
+          ) {
+            await this.store.remove('deletion:' + deletion.gameId);
+            rejected.push({
+              gameId: deletion.gameId,
+              gameName: record.game.name,
+              message: error.message,
+            });
+            this.notify();
+          }
+          // Network, conflict, and server failures remain queued for a later retry.
+        }
+      }
+      return rejected;
     });
   }
   async forgetRemote(gameId: string) {
@@ -313,6 +389,7 @@ export class GameSessions {
     return this.transport.invitation(code.trim().toUpperCase());
   }
   async cacheRemote(game: Game) {
+    if (await this.hasPendingDeletion(game.id)) return;
     await this.save({
       game,
       base: game,
@@ -471,7 +548,11 @@ export class GameSessions {
     return this.serial(async () => {
       if (identityId === this.actor.identityId) return;
       // Union records by stable ID; never replace the destination account's existing items.
-      const games = await this.list();
+      // Migrate tombstoned sessions too: a later permanent deletion rejection must restore them
+      // under the new identity instead of stranding the saved record under the previous owner.
+      const games = (await this.store.list<SavedGame>('game:')).filter(
+        (record) => record.ownerId === this.actor.identityId,
+      );
       const presets = await this.presets();
       const previous = this.actor.identityId;
       const entries = games.map((record) => {
@@ -532,6 +613,11 @@ export class GameSessions {
       },
     ]);
     this.notify();
+  }
+  private async pendingDeletionIds() {
+    return new Set(
+      (await this.store.list<{ gameId: string }>('deletion:')).map(({ gameId }) => gameId),
+    );
   }
 }
 

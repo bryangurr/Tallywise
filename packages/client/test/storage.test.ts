@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it, vi } from 'vitest';
 import { GameSessions, SqliteStore, type SqlDatabase, type Transport } from '../src/index.ts';
-import { applyOperation, createGame, leaderboard } from '@tallywise/domain';
+import { applyOperation, createGame, GameError, leaderboard } from '@tallywise/domain';
 
 function database(): SqlDatabase {
   const db = new DatabaseSync(':memory:');
@@ -260,7 +260,7 @@ it('keeps a cloud game saved when the server rejects deletion', async () => {
     resolve: async () => game,
     join: async () => ({ game: null, gameId: game.id }),
     delete: async () => {
-      throw new Error('delete failed');
+      throw new GameError('forbidden', 'Only the host can delete this game.');
     },
   };
   const sessions = new GameSessions(
@@ -270,8 +270,149 @@ it('keeps a cloud game saved when the server rejects deletion', async () => {
   );
   await sessions.cacheRemote({ ...game, shared: true });
 
-  await expect(sessions.deleteGame(game.id)).rejects.toThrow('delete failed');
+  await expect(sessions.deleteGame(game.id)).rejects.toThrow('Only the host can delete this game.');
   expect((await sessions.list()).map(({ game: saved }) => saved.id)).toEqual([game.id]);
+});
+
+it('hides an offline deletion across restart and retries it until the server accepts it', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const game = createGame({}, actor, 'queued-delete');
+  let attempts = 0;
+  const transport: Transport = {
+    publish: async (record) => record.game,
+    fetch: async () => game,
+    mutate: async () => game,
+    sync: async () => ({ game, plan: null }),
+    resolve: async () => game,
+    join: async () => ({ game: null, gameId: game.id }),
+    delete: async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error('temporary server failure');
+    },
+  };
+  let sessions = new GameSessions(store, actor, transport);
+  const saved = await sessions.savePlayer('Ada');
+  await sessions.cacheRemote({ ...game, shared: true });
+
+  await sessions.deleteGame(game.id, { offline: true });
+  expect(await sessions.list()).toEqual([]);
+  sessions = new GameSessions(store, actor, transport);
+  expect(await sessions.list()).toEqual([]);
+  expect(await sessions.syncPendingDeletions()).toEqual([]);
+  expect(await sessions.list()).toEqual([]);
+  expect(attempts).toBe(1);
+  expect(await sessions.syncPendingDeletions()).toEqual([]);
+  expect(await sessions.list()).toEqual([]);
+  expect(attempts).toBe(2);
+  expect(await sessions.savedPlayers()).toMatchObject([{ id: saved.id, name: 'Ada' }]);
+});
+
+it('restores a pending deletion only after a definitive authorization or state rejection', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const game = createGame({ name: 'Rejected game' }, actor, 'rejected-delete');
+  let failure: Error = new Error('server unavailable');
+  const transport: Transport = {
+    publish: async (record) => record.game,
+    fetch: async () => game,
+    mutate: async () => game,
+    sync: async () => ({ game, plan: null }),
+    resolve: async () => game,
+    join: async () => ({ game: null, gameId: game.id }),
+    delete: async () => {
+      throw failure;
+    },
+  };
+  const sessions = new GameSessions(store, actor, transport);
+  await sessions.cacheRemote({ ...game, shared: true });
+  await sessions.deleteGame(game.id, { offline: true });
+
+  await sessions.syncPendingDeletions();
+  expect(await sessions.list()).toEqual([]);
+  expect(await sessions.hasPendingDeletion(game.id)).toBe(true);
+
+  failure = new GameError('forbidden', 'Only the host can delete this game.');
+  await expect(sessions.syncPendingDeletions()).resolves.toEqual([
+    {
+      gameId: game.id,
+      gameName: 'Rejected game',
+      message: 'Only the host can delete this game.',
+    },
+  ]);
+  expect(await sessions.hasPendingDeletion(game.id)).toBe(false);
+  expect((await sessions.list()).map((record) => record.game.id)).toEqual([game.id]);
+});
+
+it('treats an already missing remote game as a completed pending deletion', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const game = createGame({}, actor, 'missing-delete');
+  const transport: Transport = {
+    publish: async (record) => record.game,
+    fetch: async () => game,
+    mutate: async () => game,
+    sync: async () => ({ game, plan: null }),
+    resolve: async () => game,
+    join: async () => ({ game: null, gameId: game.id }),
+    delete: async () => {
+      throw new GameError('not_found', 'Game not found.');
+    },
+  };
+  const sessions = new GameSessions(store, actor, transport);
+  await sessions.cacheRemote({ ...game, shared: true });
+  await sessions.deleteGame(game.id, { offline: true });
+
+  await expect(sessions.syncPendingDeletions()).resolves.toEqual([]);
+  expect(await sessions.list()).toEqual([]);
+  expect(await sessions.hasPendingDeletion(game.id)).toBe(false);
+});
+
+it('does not let a cloud refresh restore a game with a pending deletion', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const game = createGame({}, actor, 'refresh-delete');
+  const sessions = new GameSessions(store, actor);
+  await sessions.cacheRemote({ ...game, shared: true });
+  await sessions.deleteGame(game.id, { offline: true });
+
+  await sessions.cacheRemote({ ...game, shared: true });
+
+  expect(await sessions.list()).toEqual([]);
+  expect(await sessions.hasPendingDeletion(game.id)).toBe(true);
+});
+
+it('migrates a hidden pending deletion so a later rejection restores it to the current library', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'guest', deviceId: 'phone', epoch: 1 };
+  const game = createGame({ name: 'Migrated game' }, actor, 'migrated-delete');
+  const transport: Transport = {
+    publish: async (record) => record.game,
+    fetch: async () => game,
+    mutate: async () => game,
+    sync: async () => ({ game, plan: null }),
+    resolve: async () => game,
+    join: async () => ({ game: null, gameId: game.id }),
+    delete: async () => {
+      throw new GameError('forbidden', 'Only the host can delete this game.');
+    },
+  };
+  const sessions = new GameSessions(store, actor, transport);
+  await sessions.cacheRemote({ ...game, shared: true });
+  await sessions.deleteGame(game.id, { offline: true });
+  await sessions.migrateIdentity('account');
+
+  await sessions.syncPendingDeletions();
+
+  expect(await sessions.list()).toMatchObject([
+    { game: { id: game.id, hostId: 'account' }, ownerId: 'account' },
+  ]);
+  expect(await sessions.hasPendingDeletion(game.id)).toBe(false);
 });
 
 it('evicts a remotely deleted shared game from this device and preserves Saved players', async () => {

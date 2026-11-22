@@ -189,7 +189,7 @@ function Library({
     const shared = record.game.shared;
     Alert.alert(
       'Delete this game?',
-      `${shared ? 'This shared game will be permanently removed for everyone. ' : ''}This cannot be undone.`,
+      `${shared ? (online ? 'This shared game will be permanently removed for everyone. ' : 'This shared game will be removed for everyone after your deletion syncs. ') : ''}${(shared || record.cloud) && !online ? 'Your deletion will be saved on this device until you reconnect. ' : ''}This cannot be undone.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -197,7 +197,7 @@ function Library({
           style: 'destructive',
           onPress: () => {
             void runtime.sessions
-              .deleteGame(record.game.id)
+              .deleteGame(record.game.id, { offline: !online })
               .catch((error) => Alert.alert('Could not delete game', message(error)));
           },
         },
@@ -210,7 +210,7 @@ function Library({
       : gameFilter === 'ongoing'
         ? library.ongoing
         : library.homeOngoing;
-  const canDeleteOngoing = (gameFilter === 'home' || gameFilter === 'ongoing') && online;
+  const canDeleteOngoing = gameFilter === 'home' || gameFilter === 'ongoing';
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <ErrorText error={error} />

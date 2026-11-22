@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type PropsWithChildren } from 'react';
-import { AppState } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import type { Game } from '@tallywise/domain';
 import type { Preset } from '@tallywise/client';
@@ -66,14 +66,67 @@ export function AppStateProvider({ children }: PropsWithChildren) {
   }, [runtime]);
   useEffect(() => {
     if (!runtime?.client || !online) return;
+    let cancelled = false;
+    let authorized = false;
+    let retrying = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let retryCount = 0;
+    const retry = async () => {
+      if (cancelled || !authorized || retrying) return;
+      retrying = true;
+      try {
+        const rejected = await runtime.sessions.syncPendingDeletions();
+        for (const deletion of rejected)
+          Alert.alert(
+            'Could not delete game',
+            `${deletion.gameName} remains in your Ongoing games. ${deletion.message}`,
+          );
+        if (await runtime.sessions.hasPendingDeletions()) {
+          const delays = [2_000, 5_000, 15_000];
+          const delay = delays[Math.min(retryCount, delays.length - 1)]!;
+          retryCount += 1;
+          timer = setTimeout(() => {
+            timer = undefined;
+            void retry();
+          }, delay);
+        } else {
+          retryCount = 0;
+          timer = undefined;
+        }
+      } catch (error) {
+        setError(message(error));
+      } finally {
+        retrying = false;
+      }
+    };
+    const unsubscribe = runtime.sessions.subscribe(() => {
+      if (authorized && !timer) {
+        retryCount = 0;
+        void retry();
+      }
+    });
+    const lifecycle = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && authorized && !timer) {
+        retryCount = 0;
+        void retry();
+      }
+    });
     void runtime.client.auth
       .getSession()
       .then(async ({ data }) => {
         if (!data.session) return;
         if (data.session.user.is_anonymous) await runtime.restoreCloud();
         else await runtime.finishAccountMerge();
+        authorized = true;
+        await retry();
       })
       .catch((error) => setError(message(error)));
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      unsubscribe();
+      lifecycle.remove();
+    };
   }, [runtime, online]);
 
   const created = (game: Game) => {
