@@ -1442,14 +1442,33 @@ function ScoreEditor({
           >
             <View style={[styles.row, { flexWrap: 'nowrap' }]}>
               {[-10, -5, -1, 1, 5, 10].map((change) => (
-                <Button
+                <Pressable
                   key={change}
-                  title={change > 0 ? `+${change}` : String(change)}
-                  small
-                  secondary
-                  danger={change < 0}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Adjust score ${change > 0 ? 'plus ' : 'minus '}${Math.abs(
+                    change,
+                  )}`}
                   onPress={() => setValue(String((Number(value) || 0) + change))}
-                />
+                  style={{
+                    width: 52,
+                    height: 42,
+                    borderRadius: 12,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: colors.white,
+                    borderWidth: 1,
+                    borderColor: change < 0 ? colors.red : colors.line,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: change < 0 ? colors.red : colors.ink,
+                      fontWeight: '600',
+                    }}
+                  >
+                    {change > 0 ? `+${change}` : String(change)}
+                  </Text>
+                </Pressable>
               ))}
             </View>
           </ScrollView>
