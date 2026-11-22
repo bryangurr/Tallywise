@@ -1,6 +1,6 @@
 # Game experience follow-up
 
-Status: ready-for-agent
+Status: ready-for-human
 Product scope: Accepted
 
 ## Problem Statement

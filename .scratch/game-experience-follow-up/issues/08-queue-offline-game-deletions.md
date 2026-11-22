@@ -14,4 +14,4 @@
 
 ## Comments
 
-- Added a durable local deletion tombstone. Ongoing Games and cloud refresh both honor it, and transient network, conflict, or server failures leave it pending for the next reconnect attempt. A missing remote game counts as success. Definitive host authorization or lifecycle rejection clears the tombstone, restores the saved game, and surfaces the server message to the host. Device-level Saved players are untouched. Focused client storage tests passed; iOS/Android reconnect and multi-device acceptance remains for human verification in `docs/device-checks.md`.
+- 2026-11-21: Added a durable local deletion tombstone. Ongoing Games and cloud refresh both honor it, and transient network, conflict, or server failures leave it pending for retries with capped backoff. A missing remote game counts as success. Definitive host authorization or lifecycle rejection clears the tombstone, restores the saved game, and surfaces the server message to the host. Device-level Saved players are untouched. Focused client storage tests passed; iOS/Android reconnect and multi-device acceptance remains for human verification in `docs/device-checks.md`.

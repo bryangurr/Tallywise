@@ -12,5 +12,5 @@
 
 ## Comments
 
-- Implemented as a text-only pressable with visible pressed feedback and a 40-point touch target. The leaderboard icon now exposes the “Leaderboard” accessibility label. Manual device acceptance remains.
-- Focused checks: `git diff --check` passed. Mobile TypeScript verification could not run in the isolated worktree because its dependencies are not linked there; using the main checkout's `tsc` produced missing dependency/configuration errors.
+- 2026-11-21: Implemented as a text-only pressable with visible pressed feedback and a 40-point touch target. The leaderboard icon now exposes the “Leaderboard” accessibility label. Manual device acceptance remains.
+- 2026-11-21: Focused checks: `git diff --check` passed. Mobile TypeScript verification could not run in the isolated worktree because its dependencies were not linked there; using the main checkout's `tsc` produced missing dependency/configuration errors.
