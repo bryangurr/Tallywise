@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** complete
 
 - [x] App and browser join flows let a joiner select an existing roster Player or enter a name for a new Player.
 - [x] Linking an unclaimed roster Player does not require claim-specific host approval.
@@ -13,3 +13,5 @@
 - [x] Open, Approval required, and Closed Join policies remain independent from claim approval and continue to govern admission.
 - [x] A confirmed claim routes the joiner's score permissions to the selected Player without creating a duplicate roster Player.
 - [x] Domain and server tests verify the claim outcomes and permission boundaries.
+
+- Device-only iOS and Android acceptance remains pending in `docs/device-checks.md`.
