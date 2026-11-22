@@ -38,7 +38,9 @@ export interface Preset {
 export interface SavedPlayer {
   id: string;
   name: string;
+  lastUsedAt?: string;
 }
+export type SavedPlayerSort = 'recent' | 'alphabetical';
 export interface Transport {
   invitation?(code: string): Promise<{
     name: string;
@@ -120,7 +122,12 @@ export class GameSessions {
     return this.serial(async () => {
       const game = createGame(setup, this.actor);
       const createdAt = new Date().toISOString();
-      await this.save({
+      const savedPlayers = await this.savedPlayers('alphabetical');
+      const usedNames = new Set(game.players.map((player) => player.name.toLocaleLowerCase()));
+      const updatedPlayers = savedPlayers
+        .filter((player) => usedNames.has(player.name.toLocaleLowerCase()))
+        .map((player) => ({ ...player, lastUsedAt: createdAt }));
+      const record: SavedGame = {
         game,
         base: game,
         setup: structuredClone(setup),
@@ -129,7 +136,12 @@ export class GameSessions {
         queue: [],
         ownerId: this.actor.identityId,
         syncError: null,
-      });
+      };
+      await this.store.set([
+        { key: 'game:' + game.id, value: record },
+        ...updatedPlayers.map((player) => ({ key: 'player:' + player.id, value: player })),
+      ]);
+      this.notify();
       return game;
     });
   }
@@ -352,10 +364,15 @@ export class GameSessions {
       this.notify();
     });
   }
-  async savedPlayers() {
-    return (await this.store.list<SavedPlayer>('player:')).sort((left, right) =>
-      left.name.localeCompare(right.name),
-    );
+  async savedPlayers(sort: SavedPlayerSort = 'recent') {
+    return (await this.store.list<SavedPlayer>('player:')).sort((left, right) => {
+      if (sort === 'recent') {
+        const recent =
+          (Date.parse(right.lastUsedAt ?? '') || 0) - (Date.parse(left.lastUsedAt ?? '') || 0);
+        if (recent) return recent;
+      }
+      return left.name.localeCompare(right.name);
+    });
   }
   savePlayer(name: string) {
     return this.serial(async () => {
