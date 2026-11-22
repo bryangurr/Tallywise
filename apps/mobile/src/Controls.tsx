@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Modal, Pressable, SafeAreaView, Text, View } from 'react-native';
+import { Alert, Modal, Pressable, SafeAreaView, ScrollView, Text, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import {
   previewSettings,
@@ -16,6 +16,7 @@ import {
   colors,
   Field,
   integerInput,
+  KeyboardAvoidingSurface,
   message,
   SheetHandle,
   SheetHeader,
@@ -477,44 +478,48 @@ function PlayerControls({
         allowSwipeDismissal
         onRequestClose={() => void close()}
       >
-        <SafeAreaView style={styles.page}>
-          <SheetHandle onDismiss={() => void close()} />
-          <SheetHeader
-            title="Edit player"
-            onClose={() => void close()}
-            onDone={() => void close()}
-            right={
-              <View style={styles.row}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Delete ${name || player.name}`}
-                  hitSlop={10}
-                  onPress={confirmDelete}
-                >
-                  <SymbolView
-                    name={{ ios: 'trash', android: 'delete' }}
-                    size={22}
-                    tintColor={colors.red}
-                  />
-                </Pressable>
+        <KeyboardAvoidingSurface>
+          <SafeAreaView style={styles.page}>
+            <SheetHandle onDismiss={() => void close()} />
+            <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+              <SheetHeader
+                title="Edit player"
+                onClose={() => void close()}
+                onDone={() => void close()}
+                right={
+                  <View style={styles.row}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Delete ${name || player.name}`}
+                      hitSlop={10}
+                      onPress={confirmDelete}
+                    >
+                      <SymbolView
+                        name={{ ios: 'trash', android: 'delete' }}
+                        size={22}
+                        tintColor={colors.red}
+                      />
+                    </Pressable>
+                  </View>
+                }
+              />
+              <View style={styles.content}>
+                <Field label="Player name" value={name} onChangeText={setName} maxLength={80} />
+                <Choices
+                  label="Participation"
+                  value={player.status === 'view_only' ? 'view_only' : 'active'}
+                  options={[
+                    { value: 'active', label: 'Active' },
+                    { value: 'view_only', label: 'View-only' },
+                  ]}
+                  onChange={(status) => {
+                    void dispatch({ type: 'player', playerId: player.id, status });
+                  }}
+                />
               </View>
-            }
-          />
-          <View style={styles.content}>
-            <Field label="Player name" value={name} onChangeText={setName} maxLength={80} />
-            <Choices
-              label="Participation"
-              value={player.status === 'view_only' ? 'view_only' : 'active'}
-              options={[
-                { value: 'active', label: 'Active' },
-                { value: 'view_only', label: 'View-only' },
-              ]}
-              onChange={(status) => {
-                void dispatch({ type: 'player', playerId: player.id, status });
-              }}
-            />
-          </View>
-        </SafeAreaView>
+            </ScrollView>
+          </SafeAreaView>
+        </KeyboardAvoidingSurface>
       </Modal>
     </Card>
   );

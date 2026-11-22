@@ -39,6 +39,7 @@ import {
   ErrorText,
   Field,
   integerInput,
+  KeyboardAvoidingSurface,
   message,
   SheetHandle,
   SheetHeader,
@@ -344,89 +345,98 @@ export function GameScreen({
           allowSwipeDismissal
           onRequestClose={() => setSettingsOpen(false)}
         >
-          <SafeAreaView style={styles.page}>
-            <SheetHandle onDismiss={() => setSettingsOpen(false)} />
-            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-              <SheetHeader
-                title="Game settings"
-                onClose={() => setSettingsOpen(false)}
-                onDone={() => setSettingsOpen(false)}
-              />
-              <View style={styles.row}>
-                {(
-                  [
-                    ['people', 'person.2', 'groups', 'People'],
-                    ['rules', 'gearshape', 'settings', 'Table rules'],
-                    ['adjustments', 'slider.horizontal.3', 'tune', 'Adjustments'],
-                  ] as const
-                ).map(([key, iosIcon, androidIcon, label]) => (
-                  <Pressable
-                    key={key}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: settingsTab === key }}
-                    onPress={() => setSettingsTab(key)}
-                    style={[
-                      styles.row,
-                      {
-                        padding: 10,
-                        borderRadius: 12,
-                        backgroundColor: settingsTab === key ? colors.green : colors.white,
-                      },
-                    ]}
-                  >
-                    <SymbolView
-                      name={{ ios: iosIcon, android: androidIcon }}
-                      size={18}
-                      tintColor={colors.ink}
-                    />
-                    <Text style={styles.body}>
-                      {label}
-                      {key === 'people' && pendingRequests ? ` · ${pendingRequests}` : ''}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-              {host && settingsTab === 'people' && (
-                <PendingReviews
-                  game={game}
-                  onDispatch={(command) => run(() => dispatch(command))}
-                  onEdit={(score) => setEditing({ subjectId: score.subjectId, score })}
+          <KeyboardAvoidingSurface>
+            <SafeAreaView style={styles.page}>
+              <SheetHandle onDismiss={() => setSettingsOpen(false)} />
+              <ScrollView
+                contentContainerStyle={styles.content}
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
+              >
+                <SheetHeader
+                  title="Game settings"
+                  onClose={() => setSettingsOpen(false)}
+                  onDone={() => setSettingsOpen(false)}
                 />
-              )}
-              {host && (
-                <Controls
-                  game={game}
-                  actorId={runtime.sessions.actor.identityId}
-                  deviceId={runtime.sessions.actor.deviceId}
-                  dispatch={(command) => run(() => dispatch(command))}
-                  section={
-                    settingsTab === 'people'
-                      ? 'people'
-                      : settingsTab === 'rules'
-                        ? 'table_rules'
-                        : 'adjustments'
-                  }
-                />
-              )}
-              {host && settingsTab === 'adjustments' && (
-                <Button
-                  title="Save this setup as a preset"
-                  secondary
-                  onPress={() =>
-                    run(async () => {
-                      const preset = await runtime.sessions.savePreset(
-                        game.name,
-                        setupFromGame(game),
-                      );
-                      await runtime.saveCloudPreset(preset);
-                      Alert.alert('Preset saved', 'Future games get their own copy of this setup.');
-                    })
-                  }
-                />
-              )}
-              {!host && <Text style={styles.muted}>Only the host can change game settings.</Text>}
-            </ScrollView>
-          </SafeAreaView>
+                <View style={styles.row}>
+                  {(
+                    [
+                      ['people', 'person.2', 'groups', 'People'],
+                      ['rules', 'gearshape', 'settings', 'Table rules'],
+                      ['adjustments', 'slider.horizontal.3', 'tune', 'Adjustments'],
+                    ] as const
+                  ).map(([key, iosIcon, androidIcon, label]) => (
+                    <Pressable
+                      key={key}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: settingsTab === key }}
+                      onPress={() => setSettingsTab(key)}
+                      style={[
+                        styles.row,
+                        {
+                          padding: 10,
+                          borderRadius: 12,
+                          backgroundColor: settingsTab === key ? colors.green : colors.white,
+                        },
+                      ]}
+                    >
+                      <SymbolView
+                        name={{ ios: iosIcon, android: androidIcon }}
+                        size={18}
+                        tintColor={colors.ink}
+                      />
+                      <Text style={styles.body}>
+                        {label}
+                        {key === 'people' && pendingRequests ? ` · ${pendingRequests}` : ''}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+                {host && settingsTab === 'people' && (
+                  <PendingReviews
+                    game={game}
+                    onDispatch={(command) => run(() => dispatch(command))}
+                    onEdit={(score) => setEditing({ subjectId: score.subjectId, score })}
+                  />
+                )}
+                {host && (
+                  <Controls
+                    game={game}
+                    actorId={runtime.sessions.actor.identityId}
+                    deviceId={runtime.sessions.actor.deviceId}
+                    dispatch={(command) => run(() => dispatch(command))}
+                    section={
+                      settingsTab === 'people'
+                        ? 'people'
+                        : settingsTab === 'rules'
+                          ? 'table_rules'
+                          : 'adjustments'
+                    }
+                  />
+                )}
+                {host && settingsTab === 'adjustments' && (
+                  <Button
+                    title="Save this setup as a preset"
+                    secondary
+                    onPress={() =>
+                      run(async () => {
+                        const preset = await runtime.sessions.savePreset(
+                          game.name,
+                          setupFromGame(game),
+                        );
+                        await runtime.saveCloudPreset(preset);
+                        Alert.alert(
+                          'Preset saved',
+                          'Future games get their own copy of this setup.',
+                        );
+                      })
+                    }
+                  />
+                )}
+                {!host && <Text style={styles.muted}>Only the host can change game settings.</Text>}
+              </ScrollView>
+            </SafeAreaView>
+          </KeyboardAvoidingSurface>
         </Modal>
       ) : (
         <ScrollView
@@ -856,25 +866,27 @@ function Podium({ rows, onClose }: { rows: ReturnType<typeof leaderboard>; onClo
       allowSwipeDismissal
       onRequestClose={onClose}
     >
-      <SafeAreaView style={styles.page}>
-        <SheetHandle onDismiss={onClose} />
-        <ScrollView contentContainerStyle={styles.content}>
-          <SheetHeader title="Podium" onClose={onClose} onDone={onClose} />
-          {rows.map((row, index) => (
-            <Card
-              key={row.subjectId}
-              style={index === 0 ? { backgroundColor: colors.green } : undefined}
-            >
-              <View style={styles.between}>
-                <Text style={styles.heading}>
-                  {index + 1}. {row.name}
-                </Text>
-                <Text style={styles.heading}>{row.total}</Text>
-              </View>
-            </Card>
-          ))}
-        </ScrollView>
-      </SafeAreaView>
+      <KeyboardAvoidingSurface>
+        <SafeAreaView style={styles.page}>
+          <SheetHandle onDismiss={onClose} />
+          <ScrollView contentContainerStyle={styles.content}>
+            <SheetHeader title="Podium" onClose={onClose} onDone={onClose} />
+            {rows.map((row, index) => (
+              <Card
+                key={row.subjectId}
+                style={index === 0 ? { backgroundColor: colors.green } : undefined}
+              >
+                <View style={styles.between}>
+                  <Text style={styles.heading}>
+                    {index + 1}. {row.name}
+                  </Text>
+                  <Text style={styles.heading}>{row.total}</Text>
+                </View>
+              </Card>
+            ))}
+          </ScrollView>
+        </SafeAreaView>
+      </KeyboardAvoidingSurface>
     </Modal>
   );
 }
@@ -1391,91 +1403,97 @@ function ScoreEditor({
       allowSwipeDismissal
       onRequestClose={close}
     >
-      <SafeAreaView style={styles.page}>
-        <SheetHandle onDismiss={close} />
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <SheetHeader
-          title={score ? 'Correct score' : 'Record score'}
-          onClose={close}
-          onDone={submit}
-        />
-          <Text style={styles.heading}>
-            {subjects(game).find((subject) => subject.id === subjectId)?.name}
-          </Text>
-          <Text style={styles.title}>
-            {leaderboard(game).find((row) => row.subjectId === subjectId)?.total ?? 0}
-          </Text>
-          <Field
-            label="Score change"
-            value={value}
-            onChangeText={setValue}
-            keyboardType="number-pad"
-            autoFocus
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              value.startsWith('-') ? 'Negative sign selected' : 'Positive sign selected'
-            }
-            onPress={() =>
-              setValue(value.startsWith('-') ? value.slice(1) : `-${value.replace(/^\+/, '')}`)
-            }
-            style={{
-              width: 156,
-              height: 48,
-              borderRadius: 14,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: value.startsWith('-') ? colors.red : colors.green,
-            }}
-          >
-            <Text
-              style={[styles.body, { color: value.startsWith('-') ? colors.white : colors.ink }]}
-            >
-              {value.startsWith('-') ? '− Negative' : '+ Positive'}
-            </Text>
-          </Pressable>
+      <KeyboardAvoidingSurface>
+        <SafeAreaView style={styles.page}>
+          <SheetHandle onDismiss={close} />
           <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.content}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
           >
-            <View style={[styles.row, { flexWrap: 'nowrap' }]}>
-              {[-10, -5, -1, 1, 5, 10].map((change) => (
-                <Pressable
-                  key={change}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Adjust score ${change > 0 ? 'plus ' : 'minus '}${Math.abs(
-                    change,
-                  )}`}
-                  onPress={() => setValue(String((Number(value) || 0) + change))}
-                  style={{
-                    width: 52,
-                    height: 42,
-                    borderRadius: 12,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: colors.white,
-                    borderWidth: 1,
-                    borderColor: change < 0 ? colors.red : colors.line,
-                  }}
-                >
-                  <Text
+            <SheetHeader
+              title={score ? 'Correct score' : 'Record score'}
+              onClose={close}
+              onDone={submit}
+            />
+            <Text style={styles.heading}>
+              {subjects(game).find((subject) => subject.id === subjectId)?.name}
+            </Text>
+            <Text style={styles.title}>
+              {leaderboard(game).find((row) => row.subjectId === subjectId)?.total ?? 0}
+            </Text>
+            <Field
+              label="Score change"
+              value={value}
+              onChangeText={setValue}
+              keyboardType="number-pad"
+              autoFocus
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                value.startsWith('-') ? 'Negative sign selected' : 'Positive sign selected'
+              }
+              onPress={() =>
+                setValue(value.startsWith('-') ? value.slice(1) : `-${value.replace(/^\+/, '')}`)
+              }
+              style={{
+                width: 156,
+                height: 48,
+                borderRadius: 14,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: value.startsWith('-') ? colors.red : colors.green,
+              }}
+            >
+              <Text
+                style={[styles.body, { color: value.startsWith('-') ? colors.white : colors.ink }]}
+              >
+                {value.startsWith('-') ? '− Negative' : '+ Positive'}
+              </Text>
+            </Pressable>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              <View style={[styles.row, { flexWrap: 'nowrap' }]}>
+                {[-10, -5, -1, 1, 5, 10].map((change) => (
+                  <Pressable
+                    key={change}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Adjust score ${change > 0 ? 'plus ' : 'minus '}${Math.abs(
+                      change,
+                    )}`}
+                    onPress={() => setValue(String((Number(value) || 0) + change))}
                     style={{
-                      color: change < 0 ? colors.red : colors.ink,
-                      fontWeight: '600',
+                      width: 52,
+                      height: 42,
+                      borderRadius: 12,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: colors.white,
+                      borderWidth: 1,
+                      borderColor: change < 0 ? colors.red : colors.line,
                     }}
                   >
-                    {change > 0 ? `+${change}` : String(change)}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
+                    <Text
+                      style={{
+                        color: change < 0 ? colors.red : colors.ink,
+                        fontWeight: '600',
+                      }}
+                    >
+                      {change > 0 ? `+${change}` : String(change)}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </ScrollView>
+            <ErrorText error={error} />
+            <Button title={score ? 'Save correction' : 'Record score'} onPress={submit} />
           </ScrollView>
-          <ErrorText error={error} />
-          <Button title={score ? 'Save correction' : 'Record score'} onPress={submit} />
-        </ScrollView>
-      </SafeAreaView>
+        </SafeAreaView>
+      </KeyboardAvoidingSurface>
     </Modal>
   );
 }
