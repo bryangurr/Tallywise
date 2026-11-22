@@ -4,12 +4,17 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] Each History column shows its Player or Team name, followed by score changes such as “+10” and resulting totals such as “=10” on successive lines.
-- [ ] Without rounds, the first score entry for each Player/Team aligns with the others' first entries, the second with the second, and so on; alignment does not use global event time.
-- [ ] A column with no entry at a sequence position leaves that position blank.
-- [ ] Round-scored games remain grouped by round, with ordinal alignment within each round.
-- [ ] Each column shows its current total at the bottom.
-- [ ] Corrections remain revisions of their original entry and retain the existing effective-value display behavior.
+- [x] Each History column shows its Player or Team name, followed by score changes such as “+10” and resulting totals such as “=10” on successive lines.
+- [x] Without rounds, the first score entry for each Player/Team aligns with the others' first entries, the second with the second, and so on; alignment does not use global event time.
+- [x] A column with no entry at a sequence position leaves that position blank.
+- [x] Round-scored games remain grouped by round, with ordinal alignment within each round.
+- [x] Each column shows its current total at the bottom.
+- [x] Corrections remain revisions of their original entry and retain the existing effective-value display behavior.
 - [ ] Device checks verify sequence alignment, round groups, corrections, and column totals.
+
+## Comments
+
+- The existing domain History seam already aligns entries by each Player or Team's ordinal sequence, preserves round groups, and displays corrected effective values in their original sequence position. Mobile and browser History renderers now print the resulting total with the requested “=10” format.
+- Device-only iOS and Android acceptance remains pending in `docs/device-checks.md`.
