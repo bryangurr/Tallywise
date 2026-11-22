@@ -18,6 +18,7 @@ import {
   integerInput,
   message,
   SheetHandle,
+  SheetHeader,
   styles,
   Toggle,
 } from './ui';
@@ -478,44 +479,27 @@ function PlayerControls({
       >
         <SafeAreaView style={styles.page}>
           <SheetHandle onDismiss={() => void close()} />
-          <View style={[styles.between, { padding: 22 }]}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close editor"
-              onPress={() => void close()}
-            >
-              <SymbolView
-                name={{ ios: 'xmark', android: 'close' }}
-                size={22}
-                tintColor={colors.ink}
-              />
-            </Pressable>
-            <Text style={styles.heading}>Edit player</Text>
-            <View style={styles.row}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Delete ${name || player.name}`}
-                onPress={confirmDelete}
-              >
-                <SymbolView
-                  name={{ ios: 'trash', android: 'delete' }}
-                  size={22}
-                  tintColor={colors.red}
-                />
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Done"
-                onPress={() => void close()}
-              >
-                <SymbolView
-                  name={{ ios: 'checkmark', android: 'check' }}
-                  size={22}
-                  tintColor={colors.ink}
-                />
-              </Pressable>
-            </View>
-          </View>
+          <SheetHeader
+            title="Edit player"
+            onClose={() => void close()}
+            onDone={() => void close()}
+            right={
+              <View style={styles.row}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Delete ${name || player.name}`}
+                  hitSlop={10}
+                  onPress={confirmDelete}
+                >
+                  <SymbolView
+                    name={{ ios: 'trash', android: 'delete' }}
+                    size={22}
+                    tintColor={colors.red}
+                  />
+                </Pressable>
+              </View>
+            }
+          />
           <View style={styles.content}>
             <Field label="Player name" value={name} onChangeText={setName} maxLength={80} />
             <Choices

@@ -41,6 +41,7 @@ import {
   integerInput,
   message,
   SheetHandle,
+  SheetHeader,
   styles,
 } from './ui';
 import { Controls } from './Controls';
@@ -346,31 +347,11 @@ export function GameScreen({
           <SafeAreaView style={styles.page}>
             <SheetHandle onDismiss={() => setSettingsOpen(false)} />
             <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-              <View style={styles.between}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Close settings"
-                  onPress={() => setSettingsOpen(false)}
-                >
-                  <SymbolView
-                    name={{ ios: 'xmark', android: 'close' }}
-                    size={22}
-                    tintColor={colors.ink}
-                  />
-                </Pressable>
-                <Text style={styles.title}>Game settings</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Done"
-                  onPress={() => setSettingsOpen(false)}
-                >
-                  <SymbolView
-                    name={{ ios: 'checkmark', android: 'check' }}
-                    size={22}
-                    tintColor={colors.ink}
-                  />
-                </Pressable>
-              </View>
+              <SheetHeader
+                title="Game settings"
+                onClose={() => setSettingsOpen(false)}
+                onDone={() => setSettingsOpen(false)}
+              />
               <View style={styles.row}>
                 {(
                   [
@@ -833,7 +814,11 @@ export function GameScreen({
           <SafeAreaView style={styles.page}>
             <SheetHandle onDismiss={() => setFinishOpen(false)} />
             <ScrollView contentContainerStyle={styles.content}>
-              <Button title="Close" secondary onPress={() => setFinishOpen(false)} />
+              <SheetHeader
+                title="Finish game"
+                onClose={() => setFinishOpen(false)}
+                onDone={() => setFinishOpen(false)}
+              />
               <FinishGame
                 game={game}
                 onConfirm={async (command) => {
@@ -874,10 +859,7 @@ function Podium({ rows, onClose }: { rows: ReturnType<typeof leaderboard>; onClo
       <SafeAreaView style={styles.page}>
         <SheetHandle onDismiss={onClose} />
         <ScrollView contentContainerStyle={styles.content}>
-          <View style={styles.between}>
-            <Text style={styles.title}>Podium</Text>
-            <Button title="Done" small secondary onPress={onClose} />
-          </View>
+          <SheetHeader title="Podium" onClose={onClose} onDone={onClose} />
           {rows.map((row, index) => (
             <Card
               key={row.subjectId}
@@ -920,10 +902,7 @@ function InvitationSheet({
       <SafeAreaView style={styles.page}>
         <SheetHandle onDismiss={onClose} />
         <ScrollView contentContainerStyle={styles.content}>
-          <View style={styles.between}>
-            <Text style={styles.title}>Invitation</Text>
-            <Button title="Done" small secondary onPress={onClose} />
-          </View>
+          <SheetHeader title="Invitation" onClose={onClose} onDone={onClose} />
           <Card>
             <View style={{ alignItems: 'center', gap: 18, padding: 12 }}>
               <QRCode
@@ -1056,10 +1035,7 @@ function PendingScoreSheet({
         >
           <SheetHandle onDismiss={onClose} />
           <ScrollView contentContainerStyle={styles.content}>
-            <View style={styles.between}>
-              <Text style={styles.title}>Pending score</Text>
-              <Button title="Close" small secondary onPress={onClose} />
-            </View>
+            <SheetHeader title="Pending score" onClose={onClose} onDone={onClose} />
             <Text style={styles.heading}>
               {subjects(game).find((item) => item.id === score.subjectId)?.name}
             </Text>
@@ -1118,10 +1094,7 @@ function ScoreDetailSheet({
         >
           <SheetHandle onDismiss={onClose} />
           <ScrollView contentContainerStyle={styles.content}>
-            <View style={styles.between}>
-              <Text style={styles.title}>Score entry</Text>
-              <Button title="Close" small secondary onPress={onClose} />
-            </View>
+            <SheetHeader title="Score entry" onClose={onClose} onDone={onClose} />
             <Text style={styles.heading}>
               {subjects(game).find((item) => item.id === score.subjectId)?.name}
             </Text>
@@ -1421,32 +1394,11 @@ function ScoreEditor({
       <SafeAreaView style={styles.page}>
         <SheetHandle onDismiss={close} />
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <View style={styles.between}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close"
-              onPress={close}
-              style={{ padding: 8 }}
-            >
-              <SymbolView
-                name={{ ios: 'xmark', android: 'close' }}
-                size={22}
-                tintColor={colors.ink}
-              />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Record score"
-              onPress={() => void submit()}
-              style={{ padding: 8 }}
-            >
-              <SymbolView
-                name={{ ios: 'checkmark', android: 'check' }}
-                size={22}
-                tintColor={colors.ink}
-              />
-            </Pressable>
-          </View>
+        <SheetHeader
+          title={score ? 'Correct score' : 'Record score'}
+          onClose={close}
+          onDone={submit}
+        />
           <Text style={styles.heading}>
             {subjects(game).find((subject) => subject.id === subjectId)?.name}
           </Text>

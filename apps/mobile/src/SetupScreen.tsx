@@ -14,6 +14,7 @@ import {
   integerInput,
   message,
   SheetHandle,
+  SheetHeader,
   styles,
   Toggle,
 } from './ui';
@@ -712,10 +713,11 @@ export function SetupScreen({
       >
         <SheetHandle onDismiss={() => setModal(null)} />
         <ScrollView contentContainerStyle={styles.content}>
-          <View style={styles.between}>
-            <Text style={styles.heading}>Rule presets</Text>
-            <Button title="Close" secondary small onPress={() => setModal(null)} />
-          </View>
+          <SheetHeader
+            title="Rule presets"
+            onClose={() => setModal(null)}
+            onDone={() => setModal(null)}
+          />
           {!presets.length ? (
             <Text style={styles.muted}>No rule presets saved yet.</Text>
           ) : (
@@ -739,34 +741,8 @@ export function SetupScreen({
         <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0006' }}>
           <Card style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
             <SheetHandle onDismiss={closeSavePreset} />
-            <View style={styles.between}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Cancel"
-                onPress={closeSavePreset}
-              >
-                <SymbolView
-                  name={{ ios: 'xmark', android: 'close' }}
-                  size={22}
-                  tintColor={colors.ink}
-                />
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Save preset"
-                onPress={savePreset}
-              >
-                <SymbolView
-                  name={{ ios: 'checkmark', android: 'check' }}
-                  size={22}
-                  tintColor={colors.ink}
-                />
-              </Pressable>
-            </View>
-            <Text style={styles.heading}>Save Rule preset</Text>
+            <SheetHeader title="Save Rule preset" onClose={closeSavePreset} onDone={savePreset} />
             <Field label="Preset name" value={presetNameValue} onChangeText={setPresetNameValue} />
-            <Button title="Save preset" onPress={savePreset} />
-            <Button title="Cancel" secondary onPress={closeSavePreset} />
           </Card>
         </View>
       </Modal>
@@ -780,33 +756,11 @@ export function SetupScreen({
       >
         <SheetHandle onDismiss={closePlayerPicker} />
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <View style={styles.between}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Cancel player selection"
-              onPress={closePlayerPicker}
-            >
-              <SymbolView
-                name={{ ios: 'xmark', android: 'close' }}
-                size={22}
-                tintColor={colors.ink}
-              />
-            </Pressable>
-            <Text style={styles.heading}>
-              {pickerTeam ? `Players for ${pickerTeam}` : 'Saved players'}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Add selected players"
-              onPress={selectSavedPlayers}
-            >
-              <SymbolView
-                name={{ ios: 'checkmark', android: 'check' }}
-                size={22}
-                tintColor={colors.ink}
-              />
-            </Pressable>
-          </View>
+          <SheetHeader
+            title={pickerTeam ? `Players for ${pickerTeam}` : 'Saved players'}
+            onClose={closePlayerPicker}
+            onDone={selectSavedPlayers}
+          />
           {!pickerList.length && <Text style={styles.muted}>No Saved players to choose yet.</Text>}
           {pickerList.map((player) => (
             <Pressable
@@ -872,36 +826,12 @@ export function SetupScreen({
         <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0006' }}>
           <Card style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
             <SheetHandle onDismiss={closeRename} />
-            <View style={styles.between}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Cancel edit"
-                onPress={closeRename}
-              >
-                <SymbolView
-                  name={{ ios: 'xmark', android: 'close' }}
-                  size={22}
-                  tintColor={colors.ink}
-                />
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Save name"
-                onPress={saveRename}
-              >
-                <SymbolView
-                  name={{ ios: 'checkmark', android: 'check' }}
-                  size={22}
-                  tintColor={colors.ink}
-                />
-              </Pressable>
-            </View>
-            <Text style={styles.heading}>
-              {renameId?.startsWith('preset:') ? 'Rename Rule preset' : 'Rename Saved player'}
-            </Text>
+            <SheetHeader
+              title={renameId?.startsWith('preset:') ? 'Rename Rule preset' : 'Rename Saved player'}
+              onClose={closeRename}
+              onDone={saveRename}
+            />
             <Field label="Name" value={renameValue} onChangeText={setRenameValue} />
-            <Button title="Save name" onPress={saveRename} />
-            <Button title="Cancel" secondary onPress={closeRename} />
           </Card>
         </View>
       </Modal>

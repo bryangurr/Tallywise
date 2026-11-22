@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { SymbolView } from 'expo-symbols';
 import {
   ActivityIndicator,
   Pressable,
@@ -71,7 +72,8 @@ export function SheetHandle({ onDismiss }: { onDismiss: () => void }) {
   const responder = useMemo(
     () =>
       PanResponder.create({
-        onMoveShouldSetPanResponder: (_, gesture) => gesture.dy > 5,
+        onMoveShouldSetPanResponder: (_, gesture) =>
+          gesture.dy > 5 && gesture.dy > Math.abs(gesture.dx) * 1.2,
         onPanResponderRelease: (_, gesture) => {
           if (gesture.dy > 70) onDismiss();
         },
@@ -85,6 +87,54 @@ export function SheetHandle({ onDismiss }: { onDismiss: () => void }) {
       style={{ height: 24, alignItems: 'center', justifyContent: 'center' }}
     >
       <View style={{ width: 38, height: 4, borderRadius: 2, backgroundColor: colors.line }} />
+    </View>
+  );
+}
+export function SheetHeader({
+  title,
+  onClose,
+  onDone,
+  right,
+}: {
+  title: string;
+  onClose: () => void;
+  onDone: () => void;
+  right?: ReactNode;
+}) {
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        padding: 22,
+      }}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Close"
+        onPress={onClose}
+        hitSlop={10}
+        style={{ width: 36, alignItems: 'flex-start' }}
+      >
+        <SymbolView name={{ ios: 'xmark', android: 'close' }} size={22} tintColor={colors.ink} />
+      </Pressable>
+      <Text style={styles.heading}>{title}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        {right}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Done"
+          onPress={onDone}
+          hitSlop={10}
+        >
+          <SymbolView
+            name={{ ios: 'checkmark', android: 'check' }}
+            size={22}
+            tintColor={colors.ink}
+          />
+        </Pressable>
+      </View>
     </View>
   );
 }
