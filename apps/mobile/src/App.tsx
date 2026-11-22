@@ -2,120 +2,70 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  AppState,
   PanResponder,
   Pressable,
   ScrollView,
   Text,
   View,
 } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import NetInfo from '@react-native-community/netinfo';
-import * as Linking from 'expo-linking';
 import { StatusBar } from 'expo-status-bar';
-import { GlassView } from 'expo-glass-effect';
 import { SymbolView } from 'expo-symbols';
-import type { Game } from '@tallywise/domain';
 import { deriveLibraryView, type Preset, type SavedGame } from '@tallywise/client';
-import { openRuntime, type Runtime } from './runtime';
-import { Button, Card, colors, ErrorText, message, styles } from './ui';
+import type { Runtime } from './runtime';
+import { useAppState, type AppTab } from './AppState';
+import { Button, Card, colors, ErrorText, KeyboardAvoidingSurface, message, styles } from './ui';
 import { SetupScreen } from './SetupScreen';
 import { GameScreen } from './GameScreen';
-import { JoinScreen, invitationCode } from './JoinScreen';
+import { JoinScreen } from './JoinScreen';
 import { AccountScreen } from './AccountScreen';
 
-export default function App() {
-  const [runtime, setRuntime] = useState<Runtime | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState('home');
-  const [gameId, setGameId] = useState<string | null>(null);
-  const [pendingShareGameId, setPendingShareGameId] = useState<string | null>(null);
-  const [setup, setSetup] = useState(false);
-  const [editingPreset, setEditingPreset] = useState<Preset | undefined>();
-  const [setupInitial, setSetupInitial] = useState<Preset | undefined>();
-  const [setupStartAt, setSetupStartAt] = useState<'name' | 'rules'>('name');
-  const [initialCode, setInitialCode] = useState('');
-  const [online, setOnline] = useState(true);
-  useEffect(() => {
-    void openRuntime()
-      .then(setRuntime)
-      .catch((error) => setError(message(error)));
-    return NetInfo.addEventListener((state) =>
-      setOnline(Boolean(state.isConnected && state.isInternetReachable !== false)),
-    );
-  }, []);
-  useEffect(() => {
-    const handle = (url: string | null) => {
-      if (!url) return;
-      const code = invitationCode(url);
-      if (code) {
-        setInitialCode(code);
-        setGameId(null);
-        setSetup(false);
-        setTab('join');
-      }
-    };
-    void Linking.getInitialURL().then(handle);
-    const listener = Linking.addEventListener('url', (event) => handle(event.url));
-    return () => listener.remove();
-  }, []);
-  useEffect(() => {
-    if (!runtime?.client) return;
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') runtime.client!.auth.startAutoRefresh();
-      else runtime.client!.auth.stopAutoRefresh();
-    });
-    runtime.client.auth.startAutoRefresh();
-    return () => {
-      subscription.remove();
-      runtime.client!.auth.stopAutoRefresh();
-    };
-  }, [runtime]);
-  useEffect(() => {
-    if (!runtime?.client || !online) return;
-    void runtime.client.auth
-      .getSession()
-      .then(async ({ data }) => {
-        if (!data.session) return;
-        if (data.session.user.is_anonymous) await runtime.restoreCloud();
-        else await runtime.finishAccountMerge();
-      })
-      .catch((error) => setError(message(error)));
-  }, [runtime, online]);
-  const created = (game: Game) => {
-    setSetup(false);
-    setEditingPreset(undefined);
-    setSetupInitial(undefined);
-    setGameId(game.id);
-  };
-  const main = !gameId && !setup;
+export default function App({ tab, navigate }: { tab: AppTab; navigate: (tab: AppTab) => void }) {
+  const {
+    runtime,
+    error,
+    gameId,
+    setGameId,
+    pendingShareGameId,
+    setPendingShareGameId,
+    setup,
+    setSetup,
+    editingPreset,
+    setEditingPreset,
+    setupInitial,
+    setSetupInitial,
+    setupStartAt,
+    setSetupStartAt,
+    initialCode,
+    online,
+    created,
+  } = useAppState();
   return (
-    <SafeAreaProvider>
-      <SafeAreaView style={styles.page}>
-        <StatusBar style="dark" />
-        {!setup && !gameId && tab !== 'account' && (
-          <View
-            style={{
-              paddingHorizontal: 22,
-              paddingVertical: 14,
-              borderBottomWidth: 1,
-              borderColor: colors.line,
-            }}
-          >
-            <View style={styles.between}>
-              <Text
-                style={{ fontSize: 22, fontWeight: '800', letterSpacing: -0.8, color: colors.ink }}
-              >
-                tallywise
-              </Text>
-            </View>
+    <>
+      <StatusBar style="dark" />
+      {!setup && !gameId && tab !== 'account' && (
+        <View
+          style={{
+            paddingHorizontal: 22,
+            paddingVertical: 14,
+            borderBottomWidth: 1,
+            borderColor: colors.line,
+          }}
+        >
+          <View style={styles.between}>
+            <Text
+              style={{ fontSize: 22, fontWeight: '800', letterSpacing: -0.8, color: colors.ink }}
+            >
+              tallywise
+            </Text>
           </View>
-        )}
-        {runtime && error && (
-          <View style={{ paddingHorizontal: 22 }}>
-            <ErrorText error={error} />
-          </View>
-        )}
+        </View>
+      )}
+      {runtime && error && (
+        <View style={{ paddingHorizontal: 22 }}>
+          <ErrorText error={error} />
+        </View>
+      )}
+      <KeyboardAvoidingSurface>
         {!runtime ? (
           <View style={styles.content}>
             <ActivityIndicator color={colors.ink} />
@@ -130,7 +80,7 @@ export default function App() {
             onRequestSignIn={() => {
               setPendingShareGameId(gameId);
               setGameId(null);
-              setTab('account');
+              navigate('account');
             }}
             resumeShare={pendingShareGameId === gameId}
             onShareResumed={() => setPendingShareGameId(null)}
@@ -189,68 +139,8 @@ export default function App() {
             }}
           />
         )}
-        {main && runtime && (
-          <GlassView
-            glassEffectStyle="regular"
-            tintColor={colors.paper}
-            style={{
-              flexDirection: 'row',
-              borderTopWidth: 1,
-              borderColor: colors.line,
-              paddingVertical: 8,
-            }}
-          >
-            {(
-              [
-                {
-                  id: 'home',
-                  label: 'My games',
-                  icon: { ios: 'gamecontroller.fill', android: 'sports_esports' },
-                },
-                {
-                  id: 'presets',
-                  label: 'Presets',
-                  icon: { ios: 'bookmark', android: 'bookmarks' },
-                },
-                {
-                  id: 'join',
-                  label: 'Join',
-                  icon: { ios: 'qrcode.viewfinder', android: 'qr_code_scanner' },
-                },
-                {
-                  id: 'account',
-                  label: 'Account',
-                  icon: { ios: 'person.crop.circle', android: 'account_circle' },
-                },
-              ] as const
-            ).map((item) => (
-              <Pressable
-                accessibilityRole="tab"
-                accessibilityState={{ selected: tab === item.id }}
-                key={item.id}
-                onPress={() => setTab(item.id)}
-                style={{ flex: 1, alignItems: 'center', paddingVertical: 8, gap: 3 }}
-              >
-                <SymbolView
-                  name={item.icon}
-                  size={22}
-                  tintColor={tab === item.id ? colors.ink : colors.muted}
-                />
-                <Text
-                  style={{
-                    fontSize: 11,
-                    color: tab === item.id ? colors.ink : colors.muted,
-                    fontWeight: tab === item.id ? '700' : '400',
-                  }}
-                >
-                  {item.label}
-                </Text>
-              </Pressable>
-            ))}
-          </GlassView>
-        )}
-      </SafeAreaView>
-    </SafeAreaProvider>
+      </KeyboardAvoidingSurface>
+    </>
   );
 }
 
