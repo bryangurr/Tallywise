@@ -100,7 +100,7 @@ function renderGame() {
               .map((subject) => {
                 const entry = group.columns[subject.id]?.[index];
                 return entry
-                  ? `<div><span>${entry.change >= 0 ? '+' : ''}${entry.change}</span><small>= ${entry.total}</small></div>`
+                  ? `<div><span>${entry.change >= 0 ? '+' : ''}${entry.change}</span><small>=${entry.total}</small></div>`
                   : '<div></div>';
               })
               .join('')}</div>`,
