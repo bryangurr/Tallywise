@@ -4,8 +4,12 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** complete
 
-- [ ] Focusing any text input in the browser-based join flow keeps it visible when the keyboard opens.
-- [ ] The page adjusts or scrolls as needed when the keyboard opens and closes.
-- [ ] The join flow remains usable on supported mobile browsers.
+- [x] Focusing any text input in the browser-based join flow keeps it visible when the keyboard opens.
+- [x] The page adjusts or scrolls as needed when the keyboard opens and closes.
+- [x] The join flow remains usable on supported mobile browsers.
+
+## Comments
+
+- 2026-11-21: Added visual viewport handling to scroll focused fields into view and verified with the join keyboard tests (2 passed) and join production build. Full test suite has one unrelated existing failure in `packages/domain/test/session.test.ts`; repository format check also flags `apps/mobile/src/GameScreen.tsx`, outside this ticket.
