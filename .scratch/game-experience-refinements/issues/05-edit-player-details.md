@@ -15,4 +15,4 @@
 
 ## Comments
 
-- The existing player editor on the integrated ticket 04 tip covers the requested People flow. Added a domain behavior test for renaming and changing participation while retaining the Player's score record. Device acceptance remains outstanding; UI checks could not be performed in this environment. The targeted test command could not run because `vitest` is not installed in this worktree.
+- Implementation merged in `eae602b`. The existing player editor on the integrated ticket 04 tip covers the requested People flow, and a domain behavior test covers renaming and changing participation while retaining the Player's score record. Device acceptance remains pending; UI checks could not be performed in this environment. The targeted test command could not run because `vitest` is not installed in this worktree.
