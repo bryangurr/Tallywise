@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** complete
 
 - [x] Changing Player Scoring does not change New Arrivals.
 - [x] Changing New Arrivals does not change Player Scoring.
