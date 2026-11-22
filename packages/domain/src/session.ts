@@ -297,6 +297,11 @@ export function applyOperation(input: Game, actor: Actor, raw: unknown): Game {
       break;
     case 'remove_player': {
       ensure(host, 'forbidden', 'Only the host can remove a player.');
+      ensure(
+        game.lifecycle === 'active',
+        'game_finished',
+        'Players can only be removed from an ongoing game.',
+      );
       const player = findPlayer(game, command.playerId);
       game.players = game.players.filter((item) => item.id !== player.id);
       game.scores = game.scores.filter((score) => score.subjectId !== player.id);

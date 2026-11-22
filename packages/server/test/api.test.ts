@@ -69,6 +69,40 @@ it('enforces identity and permissions on server mutations even when bypassing th
   expect((await server.fetch(game.id, host)).scores).toHaveLength(0);
 });
 
+it('removes an ongoing Player through the server and recalculates the remaining result', async () => {
+  const server = new GameServer(repository());
+  const host = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const game = await server.publish('remove-player', { players: ['Ada', 'Lin'] }, [], host);
+  const [ada, lin] = game.players;
+  const trackerId = game.settings.primaryTrackerId;
+  const at = new Date().toISOString();
+  await server.mutate(
+    game.id,
+    {
+      id: 'ada-score',
+      at,
+      command: { type: 'score', subjectId: ada!.id, trackerId, value: 12 },
+    },
+    host,
+  );
+  await server.mutate(
+    game.id,
+    { id: 'lin-score', at, command: { type: 'score', subjectId: lin!.id, trackerId, value: 5 } },
+    host,
+  );
+
+  await server.mutate(
+    game.id,
+    { id: 'delete-ada', at, command: { type: 'remove_player', playerId: ada!.id } },
+    host,
+  );
+
+  const updated = await server.fetch(game.id, host);
+  expect(updated.players.map(({ id }) => id)).toEqual([lin!.id]);
+  expect(updated.scores.map(({ subjectId }) => subjectId)).toEqual([lin!.id]);
+  expect(leaderboard(updated)).toMatchObject([{ subjectId: lin!.id, total: 5 }]);
+});
+
 it('accepts online player scores while the host is offline, freezes conflicts, and resolves exactly once', async () => {
   const server = new GameServer(repository());
   const host = { identityId: 'host', deviceId: 'phone', epoch: 1 };

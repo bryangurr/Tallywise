@@ -161,6 +161,63 @@ describe('GameSession operations', () => {
     expect(calculatedResult(game).winners).toEqual([lin!.id]);
   });
 
+  it('removes a team Player and roster link while preserving Team history', () => {
+    let game = createGame(
+      {
+        players: ['Ada', 'Lin'],
+        teams: ['Blue'],
+        teamAssignments: { Ada: 'Blue', Lin: 'Blue' },
+        settings: { gameType: 'team', rounds: 'open_ended' },
+      },
+      host,
+      'remove-team-player',
+    );
+    const [ada, lin] = game.players;
+    const team = game.teams[0]!;
+    const trackerId = game.settings.primaryTrackerId;
+    const member: Actor = { identityId: 'ada', deviceId: 'ada-phone', epoch: 1 };
+    game = applyOperation(game, host, op({ type: 'share', code: 'ABC234' }));
+    game = applyOperation(
+      game,
+      member,
+      op({
+        type: 'join',
+        code: 'ABC234',
+        name: ada!.name,
+        role: 'player',
+        claimPlayerId: ada!.id,
+      }),
+    );
+    game = applyOperation(
+      game,
+      host,
+      op({ type: 'score', subjectId: team.id, trackerId, value: 9, round: 1 }),
+    );
+
+    game = applyOperation(game, host, op({ type: 'remove_player', playerId: ada!.id }));
+
+    expect(game.players.map(({ id }) => id)).toEqual([lin!.id]);
+    expect(game.players[0]?.teamId).toBe(team.id);
+    expect(game.members.find((item) => item.identityId === member.identityId)).toMatchObject({
+      role: 'spectator',
+      playerId: null,
+    });
+    expect(game.rounds[0]?.subjects).toEqual([team.id]);
+    expect(game.scores.map(({ subjectId }) => subjectId)).toEqual([team.id]);
+    expect(leaderboard(game)).toMatchObject([{ subjectId: team.id, total: 9 }]);
+  });
+
+  it('does not allow Player removal after the Game result is confirmed', () => {
+    let game = createGame({ players: ['Ada'] }, host, 'confirmed-remove');
+    const playerId = game.players[0]!.id;
+    game = applyOperation(game, host, op({ type: 'confirm', rejectPending: false }));
+
+    expect(() => applyOperation(game, host, op({ type: 'remove_player', playerId }))).toThrow(
+      'Players can only be removed from an ongoing game.',
+    );
+    expect(game.players.map(({ id }) => id)).toEqual([playerId]);
+  });
+
   it('allows one-player individual games and empty team rosters while requiring one individual player', () => {
     expect(createGame({ players: ['Ada'] }, host).players.map(({ name }) => name)).toEqual(['Ada']);
     expect(
