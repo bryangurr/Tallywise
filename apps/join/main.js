@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { scoreHistory } from '@tallywise/domain/history';
+import { installKeyboardVisibility } from './keyboard.js';
 import {
   browserRows,
   canBrowserScore,
@@ -8,6 +9,7 @@ import {
 } from './participant.js';
 
 const root = document.querySelector('#app');
+installKeyboardVisibility(document, window);
 const code = cleanInvitationCode(new URLSearchParams(location.search).get('code'));
 const storeLinks = [
   ['ios', import.meta.env.VITE_IOS_APP_URL, 'Download for iPhone'],
