@@ -4,8 +4,13 @@
 
 **Blocked by:** The existing “Pin the game header and use native icons” ticket in `game-experience-refinements`.
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] **‹ My Games** appears at the top left and remains clickable.
-- [ ] The **‹ My Games** action has no button background and its text looks interactive.
-- [ ] Leaderboard, share, and settings actions appear at the top right.
+- [x] **‹ My Games** appears at the top left and remains clickable.
+- [x] The **‹ My Games** action has no button background and its text looks interactive.
+- [x] Leaderboard, share, and settings actions appear at the top right.
+
+## Comments
+
+- Implemented as a text-only pressable with visible pressed feedback and a 40-point touch target. The leaderboard icon now exposes the “Leaderboard” accessibility label. Manual device acceptance remains.
+- Focused checks: `git diff --check` passed. Mobile TypeScript verification could not run in the isolated worktree because its dependencies are not linked there; using the main checkout's `tsc` produced missing dependency/configuration errors.

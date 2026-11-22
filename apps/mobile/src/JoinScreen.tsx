@@ -79,7 +79,11 @@ export function JoinScreen({
     };
   }, [code, runtime]);
   return (
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+    >
       <Text style={styles.label}>There’s a place for you</Text>
       <Text style={styles.title}>Join the table.</Text>
       <Text style={styles.muted}>

@@ -12,6 +12,7 @@ import {
   ErrorText,
   Field,
   integerInput,
+  KeyboardAvoidingSurface,
   message,
   SheetHandle,
   SheetHeader,
@@ -283,7 +284,11 @@ export function SetupScreen({
 
   return (
     <>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+      >
         <View style={styles.between}>
           <Button
             title="‹ Back"
@@ -661,25 +666,31 @@ export function SetupScreen({
         allowSwipeDismissal
         onRequestClose={() => setModal(null)}
       >
-        <SheetHandle onDismiss={() => setModal(null)} />
-        <ScrollView contentContainerStyle={styles.content}>
-          <SheetHeader
-            title="Rule presets"
-            onClose={() => setModal(null)}
-            onDone={() => setModal(null)}
-          />
-          {!presets.length ? (
-            <Text style={styles.muted}>No rule presets saved yet.</Text>
-          ) : (
-            presets.map((preset) => (
-              <Card key={preset.id}>
-                <Text style={styles.heading}>{preset.name}</Text>
-                <Text style={styles.muted}>{ruleSummary(preset)}</Text>
-                <Button title="Load rules" onPress={() => applyPreset(preset)} />
-              </Card>
-            ))
-          )}
-        </ScrollView>
+        <KeyboardAvoidingSurface>
+          <SheetHandle onDismiss={() => setModal(null)} />
+          <ScrollView
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+          >
+            <SheetHeader
+              title="Rule presets"
+              onClose={() => setModal(null)}
+              onDone={() => setModal(null)}
+            />
+            {!presets.length ? (
+              <Text style={styles.muted}>No rule presets saved yet.</Text>
+            ) : (
+              presets.map((preset) => (
+                <Card key={preset.id}>
+                  <Text style={styles.heading}>{preset.name}</Text>
+                  <Text style={styles.muted}>{ruleSummary(preset)}</Text>
+                  <Button title="Load rules" onPress={() => applyPreset(preset)} />
+                </Card>
+              ))
+            )}
+          </ScrollView>
+        </KeyboardAvoidingSurface>
       </Modal>
 
       <Modal
@@ -688,13 +699,19 @@ export function SetupScreen({
         transparent
         onRequestClose={closeSavePreset}
       >
-        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0006' }}>
-          <Card style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
-            <SheetHandle onDismiss={closeSavePreset} />
-            <SheetHeader title="Save Rule preset" onClose={closeSavePreset} onDone={savePreset} />
-            <Field label="Preset name" value={presetNameValue} onChangeText={setPresetNameValue} />
-          </Card>
-        </View>
+        <KeyboardAvoidingSurface>
+          <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0006' }}>
+            <Card style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
+              <SheetHandle onDismiss={closeSavePreset} />
+              <SheetHeader title="Save Rule preset" onClose={closeSavePreset} onDone={savePreset} />
+              <Field
+                label="Preset name"
+                value={presetNameValue}
+                onChangeText={setPresetNameValue}
+              />
+            </Card>
+          </View>
+        </KeyboardAvoidingSurface>
       </Modal>
 
       <Modal
@@ -704,106 +721,114 @@ export function SetupScreen({
         allowSwipeDismissal
         onRequestClose={closePlayerPicker}
       >
-        <SheetHandle onDismiss={closePlayerPicker} />
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <SheetHeader
-            title={pickerTeam ? `Players for ${pickerTeam}` : 'Saved players'}
-            onClose={closePlayerPicker}
-            onDone={selectSavedPlayers}
-          />
-          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10 }}>
-            <View style={{ flex: 1 }}>
-              <Field
-                label="Search Saved players"
-                value={playerSearch}
-                onChangeText={setPlayerSearch}
-                autoCapitalize="none"
-              />
-            </View>
-            <Button
-              title={savedPlayerSort === 'recent' ? 'Sort: Most recently used' : 'Sort: A–Z'}
-              small
-              secondary
-              onPress={() =>
-                Alert.alert('Sort Saved players', 'Choose how Saved players are ordered.', [
-                  {
-                    text: 'Most recently used',
-                    onPress: () => {
-                      void perform(async () => {
-                        await runtime.sessions.setPreference('saved-player-sort', 'recent');
-                        setSavedPlayerSort('recent');
-                      });
-                    },
-                  },
-                  {
-                    text: 'Alphabetical A–Z',
-                    onPress: () => {
-                      void perform(async () => {
-                        await runtime.sessions.setPreference('saved-player-sort', 'alphabetical');
-                        setSavedPlayerSort('alphabetical');
-                      });
-                    },
-                  },
-                  { text: 'Cancel', style: 'cancel' },
-                ])
-              }
+        <KeyboardAvoidingSurface>
+          <SheetHandle onDismiss={closePlayerPicker} />
+          <ScrollView
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+          >
+            <SheetHeader
+              title={pickerTeam ? `Players for ${pickerTeam}` : 'Saved players'}
+              onClose={closePlayerPicker}
+              onDone={selectSavedPlayers}
             />
-          </View>
-          {!pickerList.length && <Text style={styles.muted}>No Saved players to choose yet.</Text>}
-          {pickerList.map((player) => (
-            <Pressable
-              key={player.id}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: selected.includes(player.name) }}
-              onPress={() =>
-                setSelected((current) =>
-                  current.includes(player.name)
-                    ? current.filter((name) => name !== player.name)
-                    : [...current, player.name],
-                )
-              }
-              style={[styles.between, { paddingVertical: 12 }]}
-            >
-              <View style={styles.row}>
-                <SymbolView
-                  name={{
-                    ios: selected.includes(player.name) ? 'checkmark.square.fill' : 'square',
-                    android: selected.includes(player.name)
-                      ? 'check_box'
-                      : 'check_box_outline_blank',
-                  }}
-                  size={21}
-                  tintColor={colors.ink}
+            <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10 }}>
+              <View style={{ flex: 1 }}>
+                <Field
+                  label="Search Saved players"
+                  value={playerSearch}
+                  onChangeText={setPlayerSearch}
+                  autoCapitalize="none"
                 />
-                <Text style={styles.body}>{player.name}</Text>
               </View>
-            </Pressable>
-          ))}
-          <Button
-            title={pickerTeam ? 'Add selected to team' : 'Add selected players'}
-            onPress={selectSavedPlayers}
-          />
-          <Card>
-            <Field label="New player name" value={newPlayer} onChangeText={setNewPlayer} />
-            <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
               <Button
-                title="Create player"
+                title={savedPlayerSort === 'recent' ? 'Sort: Most recently used' : 'Sort: A–Z'}
+                small
+                secondary
                 onPress={() =>
-                  perform(async () => {
-                    const cleaned = newPlayer.trim();
-                    if (!cleaned) throw new Error('Give this player a name.');
-                    await runtime.sessions.savePlayer(cleaned);
-                    addPlayerToGame(cleaned);
-                    setNewPlayer('');
-                    await refreshLists();
-                    setModal(null);
-                  })
+                  Alert.alert('Sort Saved players', 'Choose how Saved players are ordered.', [
+                    {
+                      text: 'Most recently used',
+                      onPress: () => {
+                        void perform(async () => {
+                          await runtime.sessions.setPreference('saved-player-sort', 'recent');
+                          setSavedPlayerSort('recent');
+                        });
+                      },
+                    },
+                    {
+                      text: 'Alphabetical A–Z',
+                      onPress: () => {
+                        void perform(async () => {
+                          await runtime.sessions.setPreference('saved-player-sort', 'alphabetical');
+                          setSavedPlayerSort('alphabetical');
+                        });
+                      },
+                    },
+                    { text: 'Cancel', style: 'cancel' },
+                  ])
                 }
               />
             </View>
-            <ErrorText error={error} />
-          </Card>
-        </ScrollView>
+            {!pickerList.length && (
+              <Text style={styles.muted}>No Saved players to choose yet.</Text>
+            )}
+            {pickerList.map((player) => (
+              <Pressable
+                key={player.id}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: selected.includes(player.name) }}
+                onPress={() =>
+                  setSelected((current) =>
+                    current.includes(player.name)
+                      ? current.filter((name) => name !== player.name)
+                      : [...current, player.name],
+                  )
+                }
+                style={[styles.between, { paddingVertical: 12 }]}
+              >
+                <View style={styles.row}>
+                  <SymbolView
+                    name={{
+                      ios: selected.includes(player.name) ? 'checkmark.square.fill' : 'square',
+                      android: selected.includes(player.name)
+                        ? 'check_box'
+                        : 'check_box_outline_blank',
+                    }}
+                    size={21}
+                    tintColor={colors.ink}
+                  />
+                  <Text style={styles.body}>{player.name}</Text>
+                </View>
+              </Pressable>
+            ))}
+            <Button
+              title={pickerTeam ? 'Add selected to team' : 'Add selected players'}
+              onPress={selectSavedPlayers}
+            />
+            <Card>
+              <Field label="New player name" value={newPlayer} onChangeText={setNewPlayer} />
+              <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+                <Button
+                  title="Create player"
+                  onPress={() =>
+                    perform(async () => {
+                      const cleaned = newPlayer.trim();
+                      if (!cleaned) throw new Error('Give this player a name.');
+                      await runtime.sessions.savePlayer(cleaned);
+                      addPlayerToGame(cleaned);
+                      setNewPlayer('');
+                      await refreshLists();
+                      setModal(null);
+                    })
+                  }
+                />
+              </View>
+              <ErrorText error={error} />
+            </Card>
+          </ScrollView>
+        </KeyboardAvoidingSurface>
       </Modal>
 
       <Modal
@@ -812,17 +837,21 @@ export function SetupScreen({
         transparent
         onRequestClose={closeRename}
       >
-        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0006' }}>
-          <Card style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
-            <SheetHandle onDismiss={closeRename} />
-            <SheetHeader
-              title={renameId?.startsWith('preset:') ? 'Rename Rule preset' : 'Rename Saved player'}
-              onClose={closeRename}
-              onDone={saveRename}
-            />
-            <Field label="Name" value={renameValue} onChangeText={setRenameValue} />
-          </Card>
-        </View>
+        <KeyboardAvoidingSurface>
+          <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0006' }}>
+            <Card style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
+              <SheetHandle onDismiss={closeRename} />
+              <SheetHeader
+                title={
+                  renameId?.startsWith('preset:') ? 'Rename Rule preset' : 'Rename Saved player'
+                }
+                onClose={closeRename}
+                onDone={saveRename}
+              />
+              <Field label="Name" value={renameValue} onChangeText={setRenameValue} />
+            </Card>
+          </View>
+        </KeyboardAvoidingSurface>
       </Modal>
     </>
   );

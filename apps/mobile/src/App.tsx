@@ -5,7 +5,7 @@ import { SymbolView } from 'expo-symbols';
 import { deriveLibraryView, type Preset, type SavedGame } from '@tallywise/client';
 import type { Runtime } from './runtime';
 import { useAppState, type AppTab } from './AppState';
-import { Button, Card, colors, ErrorText, message, styles } from './ui';
+import { Button, Card, colors, ErrorText, KeyboardAvoidingSurface, message, styles } from './ui';
 import { SetupScreen } from './SetupScreen';
 import { GameScreen } from './GameScreen';
 import { JoinScreen } from './JoinScreen';
@@ -57,78 +57,80 @@ export default function App({ tab, navigate }: { tab: AppTab; navigate: (tab: Ap
           <ErrorText error={error} />
         </View>
       )}
-      {!runtime ? (
-        <View style={styles.content}>
-          <ActivityIndicator color={colors.ink} />
-          <ErrorText error={error} />
-        </View>
-      ) : gameId ? (
-        <GameScreen
-          runtime={runtime}
-          gameId={gameId}
-          online={online}
-          onBack={() => setGameId(null)}
-          onRequestSignIn={() => {
-            setPendingShareGameId(gameId);
-            setGameId(null);
-            navigate('account');
-          }}
-          resumeShare={pendingShareGameId === gameId}
-          onShareResumed={() => setPendingShareGameId(null)}
-        />
-      ) : setup ? (
-        <SetupScreen
-          runtime={runtime}
-          initial={editingPreset?.setup ?? setupInitial?.setup}
-          presetId={editingPreset?.id}
-          presetName={editingPreset?.name ?? setupInitial?.name}
-          startAt={setupStartAt}
-          onCreated={created}
-          onBack={() => {
-            setSetup(false);
-            setEditingPreset(undefined);
-            setSetupInitial(undefined);
-          }}
-        />
-      ) : tab === 'join' ? (
-        <JoinScreen
-          key={initialCode}
-          runtime={runtime}
-          initialCode={initialCode}
-          onJoined={setGameId}
-        />
-      ) : tab === 'account' ? (
-        <AccountScreen
-          runtime={runtime}
-          onSignedIn={() => {
-            if (pendingShareGameId) setGameId(pendingShareGameId);
-          }}
-        />
-      ) : (
-        <Library
-          runtime={runtime}
-          presetsOnly={tab === 'presets'}
-          onStart={() => {
-            setEditingPreset(undefined);
-            setSetupInitial(undefined);
-            setSetupStartAt('name');
-            setSetup(true);
-          }}
-          onStartPreset={(preset) => {
-            setEditingPreset(undefined);
-            setSetupInitial(preset);
-            setSetupStartAt('rules');
-            setSetup(true);
-          }}
-          onOpen={setGameId}
-          onEdit={(preset) => {
-            setEditingPreset(preset);
-            setSetupInitial(undefined);
-            setSetupStartAt('rules');
-            setSetup(true);
-          }}
-        />
-      )}
+      <KeyboardAvoidingSurface>
+        {!runtime ? (
+          <View style={styles.content}>
+            <ActivityIndicator color={colors.ink} />
+            <ErrorText error={error} />
+          </View>
+        ) : gameId ? (
+          <GameScreen
+            runtime={runtime}
+            gameId={gameId}
+            online={online}
+            onBack={() => setGameId(null)}
+            onRequestSignIn={() => {
+              setPendingShareGameId(gameId);
+              setGameId(null);
+              navigate('account');
+            }}
+            resumeShare={pendingShareGameId === gameId}
+            onShareResumed={() => setPendingShareGameId(null)}
+          />
+        ) : setup ? (
+          <SetupScreen
+            runtime={runtime}
+            initial={editingPreset?.setup ?? setupInitial?.setup}
+            presetId={editingPreset?.id}
+            presetName={editingPreset?.name ?? setupInitial?.name}
+            startAt={setupStartAt}
+            onCreated={created}
+            onBack={() => {
+              setSetup(false);
+              setEditingPreset(undefined);
+              setSetupInitial(undefined);
+            }}
+          />
+        ) : tab === 'join' ? (
+          <JoinScreen
+            key={initialCode}
+            runtime={runtime}
+            initialCode={initialCode}
+            onJoined={setGameId}
+          />
+        ) : tab === 'account' ? (
+          <AccountScreen
+            runtime={runtime}
+            onSignedIn={() => {
+              if (pendingShareGameId) setGameId(pendingShareGameId);
+            }}
+          />
+        ) : (
+          <Library
+            runtime={runtime}
+            presetsOnly={tab === 'presets'}
+            onStart={() => {
+              setEditingPreset(undefined);
+              setSetupInitial(undefined);
+              setSetupStartAt('name');
+              setSetup(true);
+            }}
+            onStartPreset={(preset) => {
+              setEditingPreset(undefined);
+              setSetupInitial(preset);
+              setSetupStartAt('rules');
+              setSetup(true);
+            }}
+            onOpen={setGameId}
+            onEdit={(preset) => {
+              setEditingPreset(preset);
+              setSetupInitial(undefined);
+              setSetupStartAt('rules');
+              setSetup(true);
+            }}
+          />
+        )}
+      </KeyboardAvoidingSurface>
     </>
   );
 }

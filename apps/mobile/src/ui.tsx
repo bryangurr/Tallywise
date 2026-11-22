@@ -2,6 +2,8 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { SymbolView } from 'expo-symbols';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   PanResponder,
   StyleSheet,
@@ -65,6 +67,17 @@ export const styles = StyleSheet.create({
   error: { color: colors.red, fontSize: 14, lineHeight: 21 },
   divider: { height: 1, backgroundColor: colors.line },
 });
+export function KeyboardAvoidingSurface({ children }: { children: ReactNode }) {
+  return (
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={0}
+    >
+      {children}
+    </KeyboardAvoidingView>
+  );
+}
 export function Card({ children, style }: { children: ReactNode; style?: ViewStyle }) {
   return <View style={[styles.card, style]}>{children}</View>;
 }
