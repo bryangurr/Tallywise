@@ -446,11 +446,23 @@ export function GameScreen({
           stickyHeaderIndices={[0]}
         >
           <View style={[styles.between, { backgroundColor: colors.paper, paddingVertical: 8 }]}>
-            <Button title="‹ My Games" small secondary onPress={onBack} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="My Games"
+              onPress={onBack}
+              hitSlop={10}
+              style={({ pressed }) => ({
+                minHeight: 40,
+                justifyContent: 'center',
+                opacity: pressed ? 0.65 : 1,
+              })}
+            >
+              <Text style={{ color: colors.ink, fontSize: 15, fontWeight: '600' }}>‹ My Games</Text>
+            </Pressable>
             <View style={[styles.row, { flexWrap: 'nowrap' }]}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Podium"
+                accessibilityLabel="Leaderboard"
                 onPress={() => setPodiumOpen(true)}
                 hitSlop={10}
               >
