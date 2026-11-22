@@ -1194,7 +1194,7 @@ function HistoryGrid({
                 {entry.change >= 0 ? '+' : ''}
                 {entry.change}
               </Text>
-              <Text style={styles.muted}>= {entry.total}</Text>
+              <Text style={styles.muted}>{`=${entry.total}`}</Text>
             </Pressable>
           );
         })}
