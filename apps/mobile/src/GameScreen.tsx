@@ -15,6 +15,7 @@ import QRCode from 'react-native-qrcode-svg';
 import { SymbolView } from 'expo-symbols';
 import {
   calculatedResult,
+  canAddScoreFor,
   canSubmitFor,
   currentRound,
   GameError,
@@ -715,6 +716,7 @@ export function GameScreen({
             <HistoryGrid
               game={game}
               host={host}
+              identityId={runtime.sessions.actor.identityId}
               onReviewScore={(score) => setReviewScore(score.id)}
               onInspect={(score) => setScoreDetail(score)}
               onEdit={(subjectId, score, roundNumber) =>
@@ -1119,12 +1121,14 @@ function ScoreDetailSheet({
 function HistoryGrid({
   game,
   host,
+  identityId,
   onReviewScore,
   onInspect,
   onEdit,
 }: {
   game: Game;
   host: boolean;
+  identityId: string;
   onReviewScore: (score: Score) => void;
   onInspect: (score: Score) => void;
   onEdit: (subjectId: string, score?: Score, roundNumber?: number) => void;
@@ -1135,33 +1139,40 @@ function HistoryGrid({
   const tracker = game.trackers.find((item) => item.id === primary);
   const history = scoreHistory(game, primary);
   const rounds = game.rounds;
+  const columnWidth = (subjectId: string) => {
+    const subject = list.find((item) => item.id === subjectId)!;
+    const total = history.totals[subjectId] ?? tracker?.startingValue ?? 0;
+    const values = history.groups.flatMap((group) =>
+      (group.columns[subjectId] ?? []).flatMap((entry) => [entry.change, entry.total]),
+    );
+    const widest = Math.max(
+      subject.name.length,
+      String(total).length,
+      ...values.map((value) => String(value).length),
+    );
+    return Math.max(56, widest * 9 + 20);
+  };
+  const cellStyle = (subjectId: string) => ({
+    width: columnWidth(subjectId),
+    padding: 10,
+    borderLeftWidth: 1,
+    borderColor: colors.line,
+  });
   const valueFor = (subjectId: string, roundNumber: number) =>
     roundValue(game, subjectId, primary, roundNumber);
   const renderSequence = (group: (typeof history.groups)[number], key: string) =>
     Array.from({ length: group.rowCount }, (_, index) => (
       <View key={`${key}:${index}`} style={styles.row}>
-        <Text style={[styles.muted, { width: 92 }]}>{index + 1}</Text>
         {list.map((subject) => {
           const entry = group.columns[subject.id]?.[index];
           if (!entry)
-            return (
-              <View
-                key={subject.id}
-                style={{
-                  width: 136,
-                  height: 58,
-                  padding: 10,
-                  borderLeftWidth: 1,
-                  borderColor: colors.line,
-                }}
-              />
-            );
+            return <View key={subject.id} style={[cellStyle(subject.id), { height: 58 }]} />;
           return (
             <Pressable
               key={subject.id}
               accessibilityRole="button"
               onPress={() => onInspect(entry.score)}
-              style={{ width: 136, padding: 10, borderLeftWidth: 1, borderColor: colors.line }}
+              style={cellStyle(subject.id)}
             >
               <Text style={styles.body}>
                 {entry.change >= 0 ? '+' : ''}
@@ -1182,13 +1193,8 @@ function HistoryGrid({
         showsHorizontalScrollIndicator={false}
       >
         <View style={[styles.row, { backgroundColor: colors.white }]}>
-          <Text style={[styles.label, { width: 92 }]}>Entry</Text>
           {list.map((subject) => (
-            <Text
-              key={subject.id}
-              numberOfLines={1}
-              style={[styles.label, { width: 136, padding: 10 }]}
-            >
+            <Text key={subject.id} numberOfLines={1} style={[styles.label, cellStyle(subject.id)]}>
               {subject.name}
             </Text>
           ))}
@@ -1222,20 +1228,29 @@ function HistoryGrid({
                 ))
               : renderSequence(history.groups[0]!, 'all')}
             <View style={styles.row}>
-              <Text style={[styles.label, { width: 92 }]}>Total</Text>
               {list.map((subject) => {
                 const total = history.totals[subject.id] ?? tracker?.startingValue ?? 0;
                 return (
-                  <View
-                    key={subject.id}
-                    style={{
-                      width: 136,
-                      padding: 10,
-                      borderLeftWidth: 1,
-                      borderColor: colors.line,
-                    }}
-                  >
+                  <View key={subject.id} style={cellStyle(subject.id)}>
                     <Text style={styles.heading}>{total}</Text>
+                    {canAddScoreFor(game, identityId, subject.id) && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Add score for ${subject.name}`}
+                        onPress={() => onEdit(subject.id)}
+                        style={{
+                          width: 36,
+                          height: 36,
+                          marginTop: 6,
+                          borderRadius: 18,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          backgroundColor: colors.green,
+                        }}
+                      >
+                        <Text style={[styles.heading, { lineHeight: 28 }]}>+</Text>
+                      </Pressable>
+                    )}
                   </View>
                 );
               })}
