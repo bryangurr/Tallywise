@@ -84,6 +84,42 @@ it('requires explicit zeros, preserves Not played, and limits tied-leader tiebre
   expect(calculatedResult(game).winners).toEqual([game.players[0]!.id]);
 });
 
+it('updates Table rules independently and keeps both player permissions enabled', () => {
+  let game = createGame(
+    {
+      settings: {
+        scoringMode: 'direct',
+        joinPolicy: 'open',
+        allowSelfNaming: false,
+        allowOlderEdits: false,
+      },
+    },
+    host,
+  );
+
+  game = act(game, { type: 'settings', patch: { scoringMode: 'approval_required' } });
+  expect(game.settings.scoringMode).toBe('approval_required');
+  expect(game.settings.joinPolicy).toBe('open');
+  expect(game.settings.allowSelfNaming).toBe(false);
+  expect(game.settings.allowOlderEdits).toBe(false);
+
+  game = act(game, { type: 'settings', patch: { joinPolicy: 'closed' } });
+  expect(game.settings.scoringMode).toBe('approval_required');
+  expect(game.settings.joinPolicy).toBe('closed');
+
+  game = act(game, { type: 'settings', patch: { allowSelfNaming: true } });
+  game = act(game, { type: 'settings', patch: { allowOlderEdits: true } });
+  expect(game.settings.allowSelfNaming).toBe(true);
+  expect(game.settings.allowOlderEdits).toBe(true);
+  expect(game.settings.scoringMode).toBe('approval_required');
+  expect(game.settings.joinPolicy).toBe('closed');
+
+  expect(() =>
+    act(game, { type: 'settings', patch: { scoringMode: 'direct_and_host_only' } }),
+  ).toThrow();
+  expect(() => act(game, { type: 'settings', patch: { joinPolicy: 'open_and_closed' } })).toThrow();
+});
+
 it('keeps pending revisions, separates provisional totals, and protects host-entered scores', () => {
   let { game, actor } = claim(
     shared({ scoringMode: 'approval_required', rounds: 'open_ended' }),
