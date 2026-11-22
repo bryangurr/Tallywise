@@ -140,7 +140,12 @@ it('lets a guest claim an unclaimed player directly and gates a second claim on 
   const host = { identityId: 'claim-host', deviceId: 'host-phone', epoch: 1 };
   const first = { identityId: 'first-guest', deviceId: 'first-phone', epoch: 1 };
   const second = { identityId: 'second-guest', deviceId: 'second-phone', epoch: 1 };
-  const game = await server.publish('claim-approval', { players: ['Ada'] }, [], host);
+  const game = await server.publish(
+    'claim-approval',
+    { players: ['Ada'], settings: { scoringMode: 'direct' } },
+    [],
+    host,
+  );
   const playerId = game.players[0]!.id;
   const direct = await server.join(
     game.invitation,
@@ -178,6 +183,37 @@ it('lets a guest claim an unclaimed player directly and gates a second claim on 
       (member) => member.identityId === second.identityId,
     )?.playerId,
   ).toBe(playerId);
+  await expect(
+    server.mutate(
+      game.id,
+      {
+        id: 'first-guest-score-after-reassignment',
+        at: new Date().toISOString(),
+        command: {
+          type: 'score',
+          subjectId: playerId,
+          trackerId: game.settings.primaryTrackerId,
+          value: 3,
+        },
+      },
+      first,
+    ),
+  ).rejects.toThrow('cannot submit scores');
+  const scored = await server.mutate(
+    game.id,
+    {
+      id: 'second-guest-score-after-claim',
+      at: new Date().toISOString(),
+      command: {
+        type: 'score',
+        subjectId: playerId,
+        trackerId: game.settings.primaryTrackerId,
+        value: 3,
+      },
+    },
+    second,
+  );
+  expect(leaderboard(scored)[0]).toMatchObject({ subjectId: playerId, total: 3 });
 });
 
 it('backs up a local game without exposing invitations and preserves state when sharing later', async () => {

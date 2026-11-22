@@ -49,6 +49,36 @@ describe('GameSession operations', () => {
     expect(game.requests.at(-1)).toMatchObject({ claimPlayerId: playerId, status: 'pending' });
   });
 
+  it('applies Approval required admission independently when a guest selects an unclaimed Player', () => {
+    let game = createGame(
+      { players: ['Ada'], settings: { joinPolicy: 'approval_required' } },
+      host,
+      'policy-claim',
+    );
+    const playerId = game.players[0]!.id;
+    game = applyOperation(game, host, op({ type: 'share', code: 'ABC234' }));
+    const guest: Actor = { identityId: 'policy-guest', deviceId: 'guest-phone', epoch: 1 };
+    game = applyOperation(
+      game,
+      guest,
+      op({ type: 'join', code: 'ABC234', name: 'Ada', role: 'player', claimPlayerId: playerId }),
+    );
+
+    expect(game.players).toHaveLength(1);
+    expect(game.members.some((member) => member.identityId === guest.identityId)).toBe(false);
+    expect(game.requests.at(-1)).toMatchObject({ claimPlayerId: playerId, status: 'pending' });
+
+    game = applyOperation(
+      game,
+      host,
+      op({ type: 'review_join', requestId: game.requests.at(-1)!.id, approve: true }),
+    );
+    expect(game.players).toHaveLength(1);
+    expect(game.members.find((member) => member.identityId === guest.identityId)?.playerId).toBe(
+      playerId,
+    );
+  });
+
   it('Player removal removes the Player score entries while preserving Team scores', () => {
     let game = createGame(
       {
