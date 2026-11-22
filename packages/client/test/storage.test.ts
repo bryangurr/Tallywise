@@ -274,6 +274,31 @@ it('keeps a cloud game saved when the server rejects deletion', async () => {
   expect((await sessions.list()).map(({ game: saved }) => saved.id)).toEqual([game.id]);
 });
 
+it('queues an online deletion after a transient server failure', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const game = createGame({}, actor, 'transient-delete');
+  const transport: Transport = {
+    publish: async (record) => record.game,
+    fetch: async () => game,
+    mutate: async () => game,
+    sync: async () => ({ game, plan: null }),
+    resolve: async () => game,
+    join: async () => ({ game: null, gameId: game.id }),
+    delete: async () => {
+      throw new Error('temporary server failure');
+    },
+  };
+  const sessions = new GameSessions(store, actor, transport);
+  await sessions.cacheRemote({ ...game, shared: true });
+
+  await sessions.deleteGame(game.id);
+
+  expect(await sessions.list()).toEqual([]);
+  expect(await sessions.hasPendingDeletion(game.id)).toBe(true);
+});
+
 it('hides an offline deletion across restart and retries it until the server accepts it', async () => {
   const store = new SqliteStore(database());
   await store.initialize();
