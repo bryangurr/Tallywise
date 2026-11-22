@@ -4,11 +4,15 @@
 
 **Blocked by:** 04: Standardize slide-up sheets
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] People shows player cards with a pencil action.
-- [ ] The pencil opens the standardized slide-up sheet for that Player.
-- [ ] Changing the Player's name saves automatically without a Rename button.
-- [ ] The host can change participation between Active and View-only.
-- [ ] Name and participation changes update the current Game while preserving existing score/history behavior.
+- [x] People shows player cards with a pencil action.
+- [x] The pencil opens the standardized slide-up sheet for that Player.
+- [x] Changing the Player's name saves automatically without a Rename button.
+- [x] The host can change participation between Active and View-only.
+- [x] Name and participation changes update the current Game while preserving existing score/history behavior.
 - [ ] Device checks verify the edit flow and saved values.
+
+## Comments
+
+- The existing player editor on the integrated ticket 04 tip covers the requested People flow. Added a domain behavior test for renaming and changing participation while retaining the Player's score record. Device acceptance remains outstanding; UI checks could not be performed in this environment. The targeted test command could not run because `vitest` is not installed in this worktree.
