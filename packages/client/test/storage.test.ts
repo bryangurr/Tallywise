@@ -216,6 +216,49 @@ it('keeps Saved player changes separate from game rosters and enforces device na
   expect((await sessions.resume(game.id)).game.players[0]?.name).toBe('Ada');
 });
 
+it('orders Saved players by recent game use, with alphabetical ties and a selectable alphabetical order', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const sessions = new GameSessions(store, { identityId: 'guest', deviceId: 'phone', epoch: 1 });
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime('2026-11-19T21:00:00Z');
+    await sessions.savePlayer('Ada');
+    await sessions.savePlayer('Mina');
+    expect((await sessions.savedPlayers()).every((player) => player.lastUsedAt === undefined)).toBe(
+      true,
+    );
+    await expect(sessions.create({ players: [] })).rejects.toThrow('Add at least one player.');
+    expect((await sessions.savedPlayers()).every((player) => player.lastUsedAt === undefined)).toBe(
+      true,
+    );
+    await sessions.create({ players: ['Ada', 'Mina'] });
+    vi.setSystemTime('2026-11-20T21:00:00Z');
+    await sessions.savePlayer('Zoe');
+    await sessions.create({ players: ['Zoe'] });
+
+    expect((await sessions.savedPlayers()).map((player) => player.name)).toEqual([
+      'Zoe',
+      'Ada',
+      'Mina',
+    ]);
+    expect((await sessions.savedPlayers('alphabetical')).map((player) => player.name)).toEqual([
+      'Ada',
+      'Mina',
+      'Zoe',
+    ]);
+    await sessions.setPreference('saved-player-sort', 'alphabetical');
+    const restarted = new GameSessions(store, {
+      identityId: 'guest',
+      deviceId: 'phone',
+      epoch: 1,
+    });
+    await expect(restarted.preference('saved-player-sort', 'recent')).resolves.toBe('alphabetical');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('keeps device Saved players when the account identity changes', async () => {
   const store = new SqliteStore(database());
   await store.initialize();
