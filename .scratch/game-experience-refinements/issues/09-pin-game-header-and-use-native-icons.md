@@ -4,11 +4,15 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] The active-game header stays at the top while the user scrolls.
-- [ ] The header shows “‹ My Games” on the left and Podium, Share, and Settings icons on the right, in that order.
-- [ ] The header omits the game name and round/status.
-- [ ] Mobile and join experiences use native icons for app-provided interface decoration instead of emoji or decorative Unicode symbols.
-- [ ] Player, game, and Rule preset names continue to accept any characters, including emoji.
+- [x] The active-game header stays at the top while the user scrolls.
+- [x] The header shows “‹ My Games” on the left and Podium, Share, and Settings icons on the right, in that order.
+- [x] The header omits the game name and round/status.
+- [x] Mobile and join experiences use native icons for app-provided interface decoration instead of emoji or decorative Unicode symbols.
+- [x] Player, game, and Rule preset names continue to accept any characters, including emoji.
 - [ ] Device checks cover header pinning, action order, icon appearance, and scrolling.
+
+## Comments
+
+- 2026-11-21: Code inspection confirms the active-game `ScrollView` pins its first child, which contains only the requested back action and native Podium, Share, and Settings symbols in order. Native symbols are used for mobile interface icons; the browser join flow uses text controls and no emoji or decorative Unicode icons. No name filtering was introduced. iOS and Android device acceptance remains pending.
