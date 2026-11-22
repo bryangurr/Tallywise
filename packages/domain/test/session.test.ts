@@ -79,6 +79,36 @@ describe('GameSession operations', () => {
     );
   });
 
+  it('edits Player details without changing score history', () => {
+    let game = createGame({ players: ['Ada', 'Lin'] }, host, 'player-details');
+    const [ada] = game.players;
+    const trackerId = game.settings.primaryTrackerId;
+    game = applyOperation(
+      game,
+      host,
+      op({ type: 'score', subjectId: ada!.id, trackerId, value: 7 }, 'ada-score'),
+    );
+    const scoreBeforeEdit = structuredClone(game.scores[0]);
+
+    game = applyOperation(
+      game,
+      host,
+      op({ type: 'player', playerId: ada!.id, name: 'Ada Lovelace' }, 'rename-ada'),
+    );
+    game = applyOperation(
+      game,
+      host,
+      op({ type: 'player', playerId: ada!.id, status: 'view_only' }, 'ada-view-only'),
+    );
+
+    expect(game.players.find((player) => player.id === ada!.id)).toMatchObject({
+      name: 'Ada Lovelace',
+      status: 'view_only',
+    });
+    expect(game.scores).toEqual([scoreBeforeEdit]);
+    expect(leaderboard(game).find((row) => row.subjectId === ada!.id)?.total).toBe(7);
+  });
+
   it('Player removal removes the Player score entries while preserving Team scores', () => {
     let game = createGame(
       {
