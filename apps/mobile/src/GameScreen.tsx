@@ -87,6 +87,12 @@ export function GameScreen({
     try {
       setRecord(await runtime.sessions.resume(gameId));
     } catch (error) {
+      if (error instanceof GameError && error.code === 'not_found') {
+        setRecord(null);
+        Alert.alert('Game deleted', 'The host removed this shared game.');
+        onBack();
+        return;
+      }
       setError(message(error));
     }
   };
@@ -138,8 +144,9 @@ export function GameScreen({
     const timer = setInterval(() => {
       void sync();
     }, 12000);
-    const unsubscribe = runtime.remote.subscribe(gameId, () => {
-      void sync();
+    const unsubscribe = runtime.remote.subscribe(gameId, (deleted) => {
+      if (deleted) void runtime.sessions.forgetRemote(gameId);
+      else void sync();
     });
     return () => {
       stopped = true;

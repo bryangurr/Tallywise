@@ -22,8 +22,49 @@ function repository(): GameRepository {
       return true;
     },
     plan: async (id) => structuredClone(plans.get(id) ?? null),
+    delete: async (id, hostId, expectedRevision) => {
+      const game = games.get(id);
+      if (!game || game.hostId !== hostId || game.revision !== expectedRevision) return false;
+      games.delete(id);
+      return true;
+    },
   };
 }
+
+it('allows only the host to permanently delete a shared game', async () => {
+  const server = new GameServer(repository());
+  const host = { identityId: 'delete-host', deviceId: 'phone', epoch: 1 };
+  const guest = { identityId: 'delete-guest', deviceId: 'guest-phone', epoch: 1 };
+  const game = await server.publish('delete-shared', { players: ['Ada'] }, [], host);
+  await server.join(game.invitation, 'Guest', 'spectator', guest, 'join-delete-test');
+
+  await expect(server.delete(game.id, guest)).rejects.toThrow(
+    'Only the host can delete this game.',
+  );
+  expect((await server.fetch(game.id, host)).id).toBe(game.id);
+  await expect(server.delete(game.id, host)).resolves.toBeUndefined();
+  await expect(server.fetch(game.id, host)).rejects.toThrow('Game not found.');
+  await expect(server.fetch(game.id, guest)).rejects.toThrow('Game not found.');
+});
+
+it('rejects deletion after a game is no longer Ongoing', async () => {
+  const server = new GameServer(repository());
+  const host = { identityId: 'confirmed-delete-host', deviceId: 'phone', epoch: 1 };
+  const game = await server.publish('confirmed-delete', {}, [], host);
+  const confirmed = await server.mutate(
+    game.id,
+    {
+      id: 'confirm-delete-game',
+      at: new Date().toISOString(),
+      command: { type: 'confirm', basis: 'no_winner' },
+    },
+    host,
+  );
+  expect(confirmed.lifecycle).toBe('confirmed');
+
+  await expect(server.delete(game.id, host)).rejects.toThrow('Only Ongoing games can be deleted.');
+  expect((await server.fetch(game.id, host)).lifecycle).toBe('confirmed');
+});
 it('enforces identity and permissions on server mutations even when bypassing the app', async () => {
   const server = new GameServer(repository());
   const host = { identityId: 'host', deviceId: 'phone', epoch: 1 };

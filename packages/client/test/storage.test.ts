@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it, vi } from 'vitest';
-import { GameSessions, SqliteStore, type SqlDatabase } from '../src/index.ts';
+import { GameSessions, SqliteStore, type SqlDatabase, type Transport } from '../src/index.ts';
 import { applyOperation, createGame, leaderboard } from '@tallywise/domain';
 
 function database(): SqlDatabase {
@@ -214,6 +214,78 @@ it('keeps Saved player changes separate from game rosters and enforces device na
 
   expect(await sessions.savedPlayers()).toEqual([]);
   expect((await sessions.resume(game.id)).game.players[0]?.name).toBe('Ada');
+});
+
+it('deletes an Ongoing game while preserving its device-level Saved players', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const calls: string[] = [];
+  const transport: Transport = {
+    publish: async (record) => record.game,
+    fetch: async () => createGame({}, { identityId: 'host', deviceId: 'phone', epoch: 1 }),
+    mutate: async (_id, _operation, _actor) =>
+      createGame({}, { identityId: 'host', deviceId: 'phone', epoch: 1 }),
+    sync: async (record) => ({ game: record.game, plan: null }),
+    resolve: async () => createGame({}, { identityId: 'host', deviceId: 'phone', epoch: 1 }),
+    join: async () => ({ game: null, gameId: 'unused' }),
+    delete: async (id) => {
+      calls.push(id);
+    },
+  };
+  const sessions = new GameSessions(
+    store,
+    { identityId: 'host', deviceId: 'phone', epoch: 1 },
+    transport,
+  );
+  const saved = await sessions.savePlayer('Ada');
+  const game = await sessions.create({ players: [saved.name] });
+  await sessions.cacheRemote({ ...game, shared: true });
+
+  await sessions.deleteGame(game.id);
+
+  expect(calls).toEqual([game.id]);
+  expect(await sessions.list()).toEqual([]);
+  expect(await sessions.savedPlayers()).toMatchObject([{ id: saved.id, name: 'Ada' }]);
+});
+
+it('keeps a cloud game saved when the server rejects deletion', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const game = createGame({}, { identityId: 'host', deviceId: 'phone', epoch: 1 }, 'cloud-delete');
+  const transport: Transport = {
+    publish: async (record) => record.game,
+    fetch: async () => game,
+    mutate: async () => game,
+    sync: async () => ({ game, plan: null }),
+    resolve: async () => game,
+    join: async () => ({ game: null, gameId: game.id }),
+    delete: async () => {
+      throw new Error('delete failed');
+    },
+  };
+  const sessions = new GameSessions(
+    store,
+    { identityId: 'host', deviceId: 'phone', epoch: 1 },
+    transport,
+  );
+  await sessions.cacheRemote({ ...game, shared: true });
+
+  await expect(sessions.deleteGame(game.id)).rejects.toThrow('delete failed');
+  expect((await sessions.list()).map(({ game: saved }) => saved.id)).toEqual([game.id]);
+});
+
+it('evicts a remotely deleted shared game from this device and preserves Saved players', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const sessions = new GameSessions(store, { identityId: 'guest', deviceId: 'phone', epoch: 1 });
+  const saved = await sessions.savePlayer('Ada');
+  const game = createGame({}, sessions.actor, 'remote-delete');
+  await sessions.cacheRemote({ ...game, shared: true });
+
+  await sessions.forgetRemote(game.id);
+
+  expect(await sessions.list()).toEqual([]);
+  expect(await sessions.savedPlayers()).toMatchObject([{ id: saved.id, name: 'Ada' }]);
 });
 
 it('orders Saved players by recent game use, with alphabetical ties and a selectable alphabetical order', async () => {

@@ -1,5 +1,14 @@
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, ScrollView, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  PanResponder,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import NetInfo from '@react-native-community/netinfo';
 import * as Linking from 'expo-linking';
@@ -67,7 +76,9 @@ export default function App() {
     void runtime.client.auth
       .getSession()
       .then(async ({ data }) => {
-        if (data.session && !data.session.user.is_anonymous) await runtime.finishAccountMerge();
+        if (!data.session) return;
+        if (data.session.user.is_anonymous) await runtime.restoreCloud();
+        else await runtime.finishAccountMerge();
       })
       .catch((error) => setError(message(error)));
   }, [runtime, online]);
@@ -155,6 +166,7 @@ export default function App() {
         ) : (
           <Library
             runtime={runtime}
+            online={online}
             presetsOnly={tab === 'presets'}
             onStart={() => {
               setEditingPreset(undefined);
@@ -244,6 +256,7 @@ export default function App() {
 
 function Library({
   runtime,
+  online,
   presetsOnly,
   onStart,
   onStartPreset,
@@ -251,6 +264,7 @@ function Library({
   onEdit,
 }: {
   runtime: Runtime;
+  online: boolean;
   presetsOnly: boolean;
   onStart: () => void;
   onStartPreset: (preset: Preset) => void;
@@ -281,12 +295,32 @@ function Library({
     });
   }, [runtime]);
   const library = deriveLibraryView(games, !loaded);
+  const confirmDelete = (record: SavedGame) => {
+    const shared = record.game.shared;
+    Alert.alert(
+      'Delete this game?',
+      `${shared ? 'This shared game will be permanently removed for everyone. ' : ''}This cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete game',
+          style: 'destructive',
+          onPress: () => {
+            void runtime.sessions
+              .deleteGame(record.game.id)
+              .catch((error) => Alert.alert('Could not delete game', message(error)));
+          },
+        },
+      ],
+    );
+  };
   const visibleGames =
     gameFilter === 'past'
       ? library.past
       : gameFilter === 'ongoing'
         ? library.ongoing
         : library.homeOngoing;
+  const canDeleteOngoing = (gameFilter === 'home' || gameFilter === 'ongoing') && online;
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <ErrorText error={error} />
@@ -346,7 +380,16 @@ function Library({
             <Text style={styles.muted}>No games are happening right now.</Text>
           ) : (
             visibleGames.map((record) => (
-              <GameCard key={record.game.id} record={record} onOpen={onOpen} />
+              <GameCard
+                key={record.game.id}
+                record={record}
+                onOpen={onOpen}
+                onDelete={
+                  canDeleteOngoing && record.game.hostId === runtime.sessions.actor.identityId
+                    ? () => confirmDelete(record)
+                    : undefined
+                }
+              />
             ))
           )}
           {library.hasMoreOngoing && (
@@ -368,7 +411,16 @@ function Library({
             {gameFilter === 'past' ? 'Past games' : 'Ongoing games'}
           </Text>
           {visibleGames.map((record) => (
-            <GameCard key={record.game.id} record={record} onOpen={onOpen} />
+            <GameCard
+              key={record.game.id}
+              record={record}
+              onOpen={onOpen}
+              onDelete={
+                canDeleteOngoing && record.game.hostId === runtime.sessions.actor.identityId
+                  ? () => confirmDelete(record)
+                  : undefined
+              }
+            />
           ))}
         </>
       )}
@@ -418,19 +470,76 @@ function Library({
   );
 }
 
-function GameCard({ record, onOpen }: { record: SavedGame; onOpen: (id: string) => void }) {
+function GameCard({
+  record,
+  onOpen,
+  onDelete,
+}: {
+  record: SavedGame;
+  onOpen: (id: string) => void;
+  onDelete?: () => void;
+}) {
   const { game } = record;
+  const [revealed, setRevealed] = useState(false);
+  const swipe = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, gesture) =>
+          Boolean(onDelete) &&
+          Math.abs(gesture.dx) > 10 &&
+          Math.abs(gesture.dx) > Math.abs(gesture.dy),
+        onPanResponderRelease: (_, gesture) => {
+          if (gesture.dx < -48) setRevealed(true);
+          else if (gesture.dx > 36) setRevealed(false);
+        },
+      }),
+    [onDelete],
+  );
   const count = game.settings.gameType === 'team' ? game.teams.length : game.players.length;
   const noun = game.settings.gameType === 'team' ? 'team' : 'player';
   return (
-    <Pressable accessibilityRole="button" onPress={() => onOpen(game.id)}>
-      <Card>
-        <Text style={styles.heading}>{game.name}</Text>
-        <Text style={styles.muted}>
-          {count} {noun}
-          {count === 1 ? '' : 's'}
-        </Text>
-      </Card>
-    </Pressable>
+    <View {...swipe.panHandlers} style={{ position: 'relative' }}>
+      {onDelete && revealed && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Delete game"
+          onPress={onDelete}
+          style={{
+            position: 'absolute',
+            right: 0,
+            top: 0,
+            bottom: 0,
+            width: 82,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: '#A64035',
+            borderRadius: 20,
+          }}
+        >
+          <SymbolView
+            name={{ ios: 'trash', android: 'delete' }}
+            size={22}
+            tintColor={colors.white}
+          />
+          <Text style={{ color: colors.white, fontSize: 12, fontWeight: '700' }}>Delete</Text>
+        </Pressable>
+      )}
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => {
+          if (revealed) setRevealed(false);
+          else onOpen(game.id);
+        }}
+        style={{ transform: [{ translateX: revealed ? -82 : 0 }] }}
+      >
+        <Card>
+          <Text style={styles.heading}>{game.name}</Text>
+          <Text style={styles.muted}>
+            {count} {noun}
+            {count === 1 ? '' : 's'}
+          </Text>
+        </Card>
+      </Pressable>
+    </View>
   );
 }

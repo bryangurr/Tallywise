@@ -49,6 +49,7 @@ export interface Transport {
   }>;
   publish(record: SavedGame, actor: Actor, share?: boolean): Promise<Game>;
   fetch(gameId: string): Promise<Game>;
+  delete(gameId: string, actor: Actor): Promise<void>;
   mutate(gameId: string, operation: Operation, actor: Actor): Promise<Game>;
   sync(record: SavedGame, actor: Actor): Promise<{ game: Game; plan: ReconciliationPlan | null }>;
   resolve(gameId: string, decisions: Record<string, Resolution>, actor: Actor): Promise<Game>;
@@ -117,6 +118,35 @@ export class GameSessions {
       'This game is not saved on this device.',
     );
     return record;
+  }
+  deleteGame(gameId: string) {
+    return this.serial(async () => {
+      const record = await this.resume(gameId);
+      ensure(
+        record.game.hostId === this.actor.identityId,
+        'forbidden',
+        'Only the host can delete this game.',
+      );
+      ensure(
+        record.game.lifecycle === 'active',
+        'invalid_state',
+        'Only Ongoing games can be deleted.',
+      );
+      if (record.game.shared || record.cloud) {
+        ensure(this.transport, 'offline', 'Connect to delete this game.');
+        await this.transport.delete(gameId, this.actor);
+      }
+      await this.store.remove('game:' + gameId);
+      this.notify();
+    });
+  }
+  async forgetRemote(gameId: string) {
+    return this.serial(async () => {
+      const record = await this.store.get<SavedGame>('game:' + gameId);
+      if (!record || (!record.cloud && !record.game.shared)) return;
+      await this.store.remove('game:' + gameId);
+      this.notify();
+    });
   }
   create(setup: Setup) {
     return this.serial(async () => {
@@ -229,6 +259,11 @@ export class GameSessions {
         });
         return null;
       } catch (error) {
+        if (error instanceof GameError && error.code === 'not_found') {
+          await this.store.remove('game:' + gameId);
+          this.notify();
+          throw error;
+        }
         if (error instanceof GameError && error.code === 'editor_changed') {
           const game = await this.transport.fetch(gameId);
           await this.save({

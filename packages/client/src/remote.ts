@@ -39,6 +39,9 @@ export class SupabaseTransport implements Transport {
   fetch(gameId: string) {
     return this.request<Game>({ action: 'fetch', gameId });
   }
+  async delete(gameId: string) {
+    await this.request<{ deleted: true }>({ action: 'delete', gameId });
+  }
   mutate(gameId: string, operation: Operation, actor: Actor) {
     return this.request<Game>({
       action: 'mutate',
@@ -84,14 +87,17 @@ export class SupabaseTransport implements Transport {
       operationId: crypto.randomUUID(),
     });
   }
-  subscribe(gameId: string, listener: () => void) {
+  subscribe(gameId: string, listener: (deleted: boolean) => void) {
     const channel = this.client
       .channel('game:' + gameId)
       .on(
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'games', filter: 'id=eq.' + gameId },
-        listener,
+        () => listener(false),
       )
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'games' }, (payload) => {
+        if (payload.old.id === gameId) listener(true);
+      })
       .subscribe();
     return () => {
       void this.client.removeChannel(channel);

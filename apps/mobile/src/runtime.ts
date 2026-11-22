@@ -62,6 +62,10 @@ export async function openRuntime() {
     const games = await client.from('games').select('state');
     if (games.error) throw games.error;
     const local = await sessions.list();
+    const remoteIds = new Set((games.data ?? []).map((item) => (item.state as Game).id));
+    for (const record of local)
+      if (record.cloud && !remoteIds.has(record.game.id))
+        await sessions.forgetRemote(record.game.id);
     for (const item of games.data ?? []) {
       const game = item.state as Game;
       if (!local.some((record) => record.game.id === game.id)) await sessions.cacheRemote(game);

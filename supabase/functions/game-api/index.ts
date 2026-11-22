@@ -24,6 +24,7 @@ const schema = z.discriminatedUnion('action', [
     ...device,
   }),
   z.object({ action: z.literal('fetch'), gameId: identifier }),
+  z.object({ action: z.literal('delete'), gameId: identifier }),
   z.object({
     action: z.literal('mutate'),
     gameId: identifier,
@@ -111,6 +112,9 @@ Deno.serve(async (request) => {
         );
       case 'fetch':
         return respond(await server.fetch(body.gameId, actor));
+      case 'delete':
+        await server.delete(body.gameId, actor);
+        return respond({ deleted: true });
       case 'mutate':
         return respond(await server.mutate(body.gameId, body.operation, actor));
       case 'join':

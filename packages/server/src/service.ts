@@ -19,6 +19,7 @@ export interface GameRepository {
   findInvitation(code: string): Promise<Game | null>;
   commit(game: Game, expectedRevision: number, plan?: ReconciliationPlan | null): Promise<boolean>;
   plan(id: string): Promise<ReconciliationPlan | null>;
+  delete(id: string, hostId: string, expectedRevision: number): Promise<boolean>;
 }
 export class GameServer {
   constructor(private repository: GameRepository) {}
@@ -44,6 +45,16 @@ export class GameServer {
     const game = await this.load(gameId);
     ensure(canRead(game, actor.identityId), 'forbidden', 'You are not a member of this game.');
     return game;
+  }
+  async delete(gameId: string, actor: Actor) {
+    const game = await this.load(gameId);
+    ensure(game.hostId === actor.identityId, 'forbidden', 'Only the host can delete this game.');
+    ensure(game.lifecycle === 'active', 'invalid_state', 'Only Ongoing games can be deleted.');
+    ensure(
+      await this.repository.delete(gameId, actor.identityId, game.revision),
+      'conflict',
+      'This game changed. Refresh before deleting.',
+    );
   }
   async publish(gameId: string, setup: unknown, operations: unknown[], actor: Actor, share = true) {
     if (share || operations.some((operation) => isShareOperation(operation)))

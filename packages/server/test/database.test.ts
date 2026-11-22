@@ -88,3 +88,29 @@ it('keeps newer account presets when an older device synchronizes and isolates p
   await expect(save('Unauthorized edit', '2026-11-12T21:00:00Z')).rejects.toThrow();
   await db.exec('RESET ROLE');
 });
+
+it('cascades permanent game deletion through server-side game data', async () => {
+  await db.exec('RESET ROLE; SET ROLE service_role');
+  const game = createGame(
+    {},
+    { identityId: host, deviceId: 'delete-phone', epoch: 1 },
+    'delete-cascade',
+  );
+  await db.query('SELECT public.commit_game($1::jsonb, -1)', [JSON.stringify(game)]);
+  await db.query('INSERT INTO public.game_presence(game_id) VALUES ($1)', [game.id]);
+  await db.query('INSERT INTO public.sync_plans(game_id, plan) VALUES ($1, $2::jsonb)', [
+    game.id,
+    JSON.stringify({ conflicts: [] }),
+  ]);
+
+  await db.query('DELETE FROM public.games WHERE id = $1 AND host_id = $2', [game.id, host]);
+
+  for (const table of ['games', 'game_members', 'game_revisions', 'sync_plans', 'game_presence']) {
+    const remaining = await db.query<{ count: number }>(
+      `SELECT count(*)::integer AS count FROM public.${table} WHERE ${table === 'games' ? 'id' : 'game_id'} = $1`,
+      [game.id],
+    );
+    expect(remaining.rows[0]?.count, table).toBe(0);
+  }
+  await db.exec('RESET ROLE');
+});
