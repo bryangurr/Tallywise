@@ -27,6 +27,7 @@ header {
 main {
   width: min(100% - 32px, 620px);
   margin: 42px auto;
+  scroll-padding-block: 24px;
 }
 .card {
   background: #fffefa;
@@ -120,6 +121,7 @@ select {
   color: #203c35;
   background: white;
   font: inherit;
+  scroll-margin-block: 24px;
 }
 .error {
   color: #a03932;
