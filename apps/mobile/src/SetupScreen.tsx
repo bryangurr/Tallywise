@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import type { Game, Setup, Settings } from '@tallywise/domain';
-import type { Preset, SavedPlayer } from '@tallywise/client';
+import type { Preset, SavedPlayer, SavedPlayerSort } from '@tallywise/client';
 import type { Runtime } from './runtime';
 import {
   Button,
@@ -16,7 +16,6 @@ import {
   SheetHandle,
   SheetHeader,
   styles,
-  Toggle,
 } from './ui';
 
 type Step = 'name' | 'rules' | 'players';
@@ -100,6 +99,8 @@ export function SetupScreen({
   const [teams, setTeams] = useState<string[]>(['Team 1', 'Team 2']);
   const [assignments, setAssignments] = useState<Record<string, string>>({});
   const [savedPlayers, setSavedPlayers] = useState<SavedPlayer[]>([]);
+  const [savedPlayerSort, setSavedPlayerSort] = useState<SavedPlayerSort>('recent');
+  const [playerSearch, setPlayerSearch] = useState('');
   const [presets, setPresets] = useState<Preset[]>([]);
   const [presetName, setPresetName] = useState(initialPresetName ?? '');
   const [modal, setModal] = useState<'presets' | 'save-preset' | 'players' | 'preset-name' | null>(
@@ -108,7 +109,6 @@ export function SetupScreen({
   const [pickerTeam, setPickerTeam] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [newPlayer, setNewPlayer] = useState('');
-  const [saveNewPlayer, setSaveNewPlayer] = useState(true);
   const [renameId, setRenameId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [renameNameStart, setRenameNameStart] = useState('');
@@ -120,15 +120,21 @@ export function SetupScreen({
 
   async function refreshLists() {
     const [playersSaved, rulePresets] = await Promise.all([
-      runtime.sessions.savedPlayers(),
+      runtime.sessions.savedPlayers(savedPlayerSort),
       runtime.sessions.presets(),
     ]);
     setSavedPlayers(playersSaved);
     setPresets(rulePresets);
   }
   useEffect(() => {
-    void refreshLists().catch((caught) => setError(message(caught)));
+    void runtime.sessions
+      .preference<SavedPlayerSort>('saved-player-sort', 'recent')
+      .then(setSavedPlayerSort)
+      .catch((caught) => setError(message(caught)));
   }, [runtime]);
+  useEffect(() => {
+    void refreshLists().catch((caught) => setError(message(caught)));
+  }, [runtime, savedPlayerSort]);
 
   function buildSetup(): Setup {
     return {
@@ -212,11 +218,15 @@ export function SetupScreen({
     return `${style} · ${round}`;
   };
 
-  const pickerList = pickerTeam
-    ? savedPlayers.filter(
-        (player) => !players.includes(player.name) || assignments[player.name] !== pickerTeam,
-      )
-    : savedPlayers.filter((player) => !players.includes(player.name));
+  const pickerList = (
+    pickerTeam
+      ? savedPlayers.filter(
+          (player) => !players.includes(player.name) || assignments[player.name] !== pickerTeam,
+        )
+      : savedPlayers.filter((player) => !players.includes(player.name))
+  ).filter((player) =>
+    player.name.toLocaleLowerCase().includes(playerSearch.trim().toLocaleLowerCase()),
+  );
   const savePreset = () =>
     perform(async () => {
       const preset = await runtime.sessions.savePreset(presetNameValue, buildSetup());
@@ -297,6 +307,7 @@ export function SetupScreen({
                 onPress={() => {
                   setRenameId(`preset:${presetId}`);
                   setRenameValue(presetName);
+                  setRenameNameStart(presetName);
                 }}
                 hitSlop={10}
               >
@@ -473,9 +484,12 @@ export function SetupScreen({
             />
             {gameType === 'individual' ? (
               <>
-                <Text style={styles.muted}>
-                  Choose Saved players or add a new player. At least one player is needed to start.
-                </Text>
+                <Text style={styles.label}>Players in this Game session</Text>
+                {!players.length && (
+                  <Text style={styles.muted}>
+                    No players added yet. Tap Add Player to get started.
+                  </Text>
+                )}
                 {players.map((player) => (
                   <Card key={player}>
                     <View style={styles.between}>
@@ -492,35 +506,15 @@ export function SetupScreen({
                   </Card>
                 ))}
                 <Button
-                  title="Choose Saved players"
+                  title="Add Player"
                   secondary
                   onPress={() => {
                     setPickerTeam(null);
                     setSelected([]);
+                    setPlayerSearch('');
                     setModal('players');
                   }}
                 />
-                <Card>
-                  <Field label="New player name" value={newPlayer} onChangeText={setNewPlayer} />
-                  <Toggle
-                    label="Save to this phone"
-                    value={saveNewPlayer}
-                    onChange={setSaveNewPlayer}
-                  />
-                  <Button
-                    title="Add player"
-                    onPress={() =>
-                      perform(async () => {
-                        const cleaned = newPlayer.trim();
-                        if (!cleaned) throw new Error('Give this player a name.');
-                        addPlayerToGame(cleaned, null);
-                        if (saveNewPlayer) await runtime.sessions.savePlayer(cleaned);
-                        setNewPlayer('');
-                        await refreshLists();
-                      })
-                    }
-                  />
-                </Card>
               </>
             ) : (
               <>
@@ -623,6 +617,7 @@ export function SetupScreen({
                   onPress={() => {
                     setPickerTeam(null);
                     setSelected([]);
+                    setPlayerSearch('');
                     setModal('players');
                   }}
                 />
@@ -645,51 +640,6 @@ export function SetupScreen({
                   />
                 )}
               </>
-            )}
-            <Text style={styles.label}>Saved players on this phone</Text>
-            {!savedPlayers.length ? (
-              <Text style={styles.muted}>New players can be saved here when you add them.</Text>
-            ) : (
-              savedPlayers.map((player) => (
-                <View key={player.id} style={styles.between}>
-                  <Text style={styles.body}>{player.name}</Text>
-                  <View style={styles.row}>
-                    <Button
-                      title="Rename"
-                      small
-                      secondary
-                      onPress={() => {
-                        setRenameId(player.id);
-                        setRenameValue(player.name);
-                        setRenameNameStart(player.name);
-                      }}
-                    />
-                    <Button
-                      title="Delete"
-                      small
-                      danger
-                      onPress={() =>
-                        Alert.alert(
-                          'Delete Saved player?',
-                          `${player.name} will be removed from this phone. Existing games keep their records.`,
-                          [
-                            { text: 'Cancel', style: 'cancel' },
-                            {
-                              text: 'Delete',
-                              style: 'destructive',
-                              onPress: () =>
-                                perform(async () => {
-                                  await runtime.sessions.deleteSavedPlayer(player.id);
-                                  await refreshLists();
-                                }),
-                            },
-                          ],
-                        )
-                      }
-                    />
-                  </View>
-                </View>
-              ))
             )}
             <ErrorText error={error} />
             <Button
@@ -761,6 +711,44 @@ export function SetupScreen({
             onClose={closePlayerPicker}
             onDone={selectSavedPlayers}
           />
+          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Field
+                label="Search Saved players"
+                value={playerSearch}
+                onChangeText={setPlayerSearch}
+                autoCapitalize="none"
+              />
+            </View>
+            <Button
+              title={savedPlayerSort === 'recent' ? 'Sort: Most recently used' : 'Sort: A–Z'}
+              small
+              secondary
+              onPress={() =>
+                Alert.alert('Sort Saved players', 'Choose how Saved players are ordered.', [
+                  {
+                    text: 'Most recently used',
+                    onPress: () => {
+                      void perform(async () => {
+                        await runtime.sessions.setPreference('saved-player-sort', 'recent');
+                        setSavedPlayerSort('recent');
+                      });
+                    },
+                  },
+                  {
+                    text: 'Alphabetical A–Z',
+                    onPress: () => {
+                      void perform(async () => {
+                        await runtime.sessions.setPreference('saved-player-sort', 'alphabetical');
+                        setSavedPlayerSort('alphabetical');
+                      });
+                    },
+                  },
+                  { text: 'Cancel', style: 'cancel' },
+                ])
+              }
+            />
+          </View>
           {!pickerList.length && <Text style={styles.muted}>No Saved players to choose yet.</Text>}
           {pickerList.map((player) => (
             <Pressable
@@ -797,21 +785,22 @@ export function SetupScreen({
           />
           <Card>
             <Field label="New player name" value={newPlayer} onChangeText={setNewPlayer} />
-            <Toggle label="Save to this phone" value={saveNewPlayer} onChange={setSaveNewPlayer} />
-            <Button
-              title="Create and add player"
-              onPress={() =>
-                perform(async () => {
-                  const cleaned = newPlayer.trim();
-                  if (!cleaned) throw new Error('Give this player a name.');
-                  addPlayerToGame(cleaned);
-                  if (saveNewPlayer) await runtime.sessions.savePlayer(cleaned);
-                  setNewPlayer('');
-                  await refreshLists();
-                  setModal(null);
-                })
-              }
-            />
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+              <Button
+                title="Create player"
+                onPress={() =>
+                  perform(async () => {
+                    const cleaned = newPlayer.trim();
+                    if (!cleaned) throw new Error('Give this player a name.');
+                    await runtime.sessions.savePlayer(cleaned);
+                    addPlayerToGame(cleaned);
+                    setNewPlayer('');
+                    await refreshLists();
+                    setModal(null);
+                  })
+                }
+              />
+            </View>
             <ErrorText error={error} />
           </Card>
         </ScrollView>
