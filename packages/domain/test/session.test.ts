@@ -8,7 +8,7 @@ import {
 } from '../src/index.ts';
 
 const host: Actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
-const op = (command: unknown, id = crypto.randomUUID()) => ({
+const op = (command: unknown, id: string = crypto.randomUUID()) => ({
   id,
   at: '2026-11-12T18:00:00.000Z',
   command,
@@ -213,7 +213,7 @@ describe('GameSession operations', () => {
     game = applyOperation(game, host, op({ type: 'confirm', rejectPending: false }));
 
     expect(() => applyOperation(game, host, op({ type: 'remove_player', playerId }))).toThrow(
-      'Players can only be removed from an ongoing game.',
+      'Reopen the game before making changes.',
     );
     expect(game.players.map(({ id }) => id)).toEqual([playerId]);
   });

@@ -16,5 +16,8 @@
 
 ## Comments
 
+- 2026-11-23: Clean-build reproduction reported: changing Player Scoring resets New Arrivals to its default; changing other Table rules reverts the switches; enabling either switch reverts the other switch and resets Player Scoring and New Arrivals to defaults. The earlier implementation note and checked acceptance criteria do not match this observed behavior; investigation is required.
+- Follow-up requested: add and run a focused regression check through the app interaction path that reproduces these settings resets. Do not implement a fix until separately requested.
+- Implemented after a separate request: settings actions now have a focused persistence regression, and older overlapping screen refreshes cannot replace newer game state. `npm run typecheck` and `npm test` pass. Awaiting host rebuild and iOS/Android device acceptance.
 - Existing app behavior already updates settings from individual patches, and Adjustments already hides Primary Tracker when there is only one tracker. Added a domain regression test for preserving unrelated settings, combining the two permissions, and rejecting invalid choice values.
 - Manual iOS and Android acceptance remains in `docs/device-checks.md`.

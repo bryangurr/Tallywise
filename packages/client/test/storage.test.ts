@@ -63,6 +63,35 @@ it('resumes scores and a durable outbox after restart without replaying an opera
   expect((await sessions.resume(game.id)).queue).toHaveLength(1);
 });
 
+it('preserves independent Table rules across rapid settings actions', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const sessions = new GameSessions(store, actor);
+  const game = await sessions.create({ players: ['Ada'] });
+
+  await Promise.all([
+    sessions.dispatch(game.id, { type: 'settings', patch: { scoringMode: 'direct' } }),
+    sessions.dispatch(game.id, { type: 'settings', patch: { joinPolicy: 'closed' } }),
+    sessions.dispatch(game.id, { type: 'settings', patch: { allowSelfNaming: true } }),
+    sessions.dispatch(game.id, { type: 'settings', patch: { allowOlderEdits: true } }),
+  ]);
+
+  const saved = await sessions.resume(game.id);
+  expect(saved.game.settings).toMatchObject({
+    scoringMode: 'direct',
+    joinPolicy: 'closed',
+    allowSelfNaming: true,
+    allowOlderEdits: true,
+  });
+  expect(saved.queue.map(({ command }) => command.type)).toEqual([
+    'settings',
+    'settings',
+    'settings',
+    'settings',
+  ]);
+});
+
 it('persists activity timestamps and migrates older saved games without losing them', async () => {
   const store = new SqliteStore(database());
   await store.initialize();

@@ -32,6 +32,7 @@ import {
 } from '@tallywise/domain';
 import { setupFromGame, type SavedGame } from '@tallywise/client';
 import type { Runtime } from './runtime';
+import { createLatestRefresh } from './latest-refresh';
 import {
   Button,
   Card,
@@ -76,6 +77,7 @@ export function GameScreen({
   const [finishOpen, setFinishOpen] = useState(false);
   const [joinBanner, setJoinBanner] = useState<string | null>(null);
   const seenEventIds = useRef<Set<string> | null>(null);
+  const [refreshLatest] = useState(() => createLatestRefresh());
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{
     subjectId: string;
@@ -86,7 +88,7 @@ export function GameScreen({
   const [hostSeen, setHostSeen] = useState<string | null>(null);
   const refresh = async () => {
     try {
-      setRecord(await runtime.sessions.resume(gameId));
+      await refreshLatest(() => runtime.sessions.resume(gameId), setRecord);
     } catch (error) {
       if (error instanceof GameError && error.code === 'not_found') {
         setRecord(null);
