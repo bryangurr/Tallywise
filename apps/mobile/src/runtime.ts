@@ -128,7 +128,18 @@ export async function openRuntime() {
     if (session.user.is_anonymous)
       await SecureStore.setItemAsync('tallywise.guestProof', JSON.stringify(session));
     const result = await client!.auth.signInWithOtp({ email });
-    if (result.error) throw result.error;
+    if (result.error) {
+      const detail = result.error.message.toLowerCase();
+      if (
+        detail.includes('rate limit') ||
+        detail.includes('too many') ||
+        detail.includes('frequency')
+      )
+        throw new Error(
+          'A sign-in email was sent recently or the email provider is limiting messages. Wait a little, then try again.',
+        );
+      throw result.error;
+    }
   }
   async function finishAccountMerge() {
     if (!client || !remote) return;
