@@ -652,19 +652,52 @@ export function GameScreen({
                         </Text>
                       </Pressable>
                     )}
-                    {game.lifecycle === 'active' &&
-                      !game.paused &&
-                      !game.reconciling &&
-                      mayScore(subject.id) &&
-                      subject.status !== 'departed' &&
-                      !(subject.eliminated && game.settings.winRule === 'last_standing') && (
+                    {canAddScoreFor(game, runtime.sessions.actor.identityId, subject.id) && (
+                      <View style={styles.row}>
+                        {([-1, 1] as const).map((change) => (
+                          <Pressable
+                            key={change}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Record ${change > 0 ? 'plus' : 'minus'} one point for ${subject.name}`}
+                            onPress={() =>
+                              void run(() =>
+                                dispatch({
+                                  type: 'score',
+                                  subjectId: subject.id,
+                                  trackerId: game.settings.primaryTrackerId,
+                                  value: change,
+                                }),
+                              )
+                            }
+                            style={{
+                              minWidth: 52,
+                              height: 42,
+                              borderRadius: 12,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              backgroundColor: colors.white,
+                              borderWidth: 1,
+                              borderColor: change < 0 ? colors.red : colors.line,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                color: change < 0 ? colors.red : colors.ink,
+                                fontWeight: '600',
+                              }}
+                            >
+                              {change > 0 ? '+1' : '−1'}
+                            </Text>
+                          </Pressable>
+                        ))}
                         <Button
                           title="+ Record score"
                           secondary
                           small
                           onPress={() => setEditing({ subjectId: subject.id })}
                         />
-                      )}
+                      </View>
+                    )}
                   </Card>
                 );
               })}
