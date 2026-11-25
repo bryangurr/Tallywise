@@ -24,6 +24,8 @@ export default function App({ tab, navigate }: { tab: AppTab; navigate: (tab: Ap
     runtime,
     error,
     accountSyncRecovered,
+    canRetryAccountSync,
+    retryAccountSync,
     gameId,
     setGameId,
     pendingShareGameId,
@@ -64,6 +66,9 @@ export default function App({ tab, navigate }: { tab: AppTab; navigate: (tab: Ap
       {runtime && error && (
         <View style={{ paddingHorizontal: 22 }}>
           <ErrorText error={error} />
+          {canRetryAccountSync && (
+            <Button title="Retry sync" small secondary onPress={retryAccountSync} />
+          )}
         </View>
       )}
       <KeyboardAvoidingSurface>

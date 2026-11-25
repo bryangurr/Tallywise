@@ -22,9 +22,12 @@ export class SupabaseTransport implements Transport {
       let code: string | null = null;
       let safeMessage: string | null = null;
       let details: unknown = null;
-      if ('context' in error && error.context instanceof Response) {
-        status = error.context.status;
-        const payload = await error.context.json().catch(() => null);
+      const context: unknown = 'context' in error ? error.context : null;
+      // Expo's fetch returns FetchResponse, which implements Response without
+      // inheriting from the global Response constructor.
+      if (isResponseContext(context)) {
+        status = context.status;
+        const payload = await context.json().catch(() => null);
         if (payload && typeof payload === 'object') {
           const response = payload as { code?: unknown; error?: unknown; details?: unknown };
           if (typeof response.code === 'string' && response.code.trim()) code = response.code;
@@ -122,6 +125,17 @@ export class SupabaseTransport implements Transport {
       void this.client.removeChannel(channel);
     };
   }
+}
+
+function isResponseContext(value: unknown): value is Pick<Response, 'status' | 'json'> {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    'status' in value &&
+    typeof value.status === 'number' &&
+    'json' in value &&
+    typeof value.json === 'function'
+  );
 }
 
 function rejectionMessage(operation: string, status: number | null) {
