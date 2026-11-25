@@ -14,3 +14,4 @@
 ## Comments
 
 - 2026-11-24: Reduced the game content's top padding so the pinned header's own safe-area spacing places it about 8 points below the inset. Device acceptance remains for human verification.
+- 2026-11-24: Follow-up fix anchors “‹ My Games” at the top left and the three actions at the top right on the same line. Verified on the open iPhone 18 Pro simulator; Android device acceptance remains.

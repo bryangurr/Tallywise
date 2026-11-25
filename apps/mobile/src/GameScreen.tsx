@@ -34,6 +34,7 @@ import {
 import { setupFromGame, type SavedGame } from '@tallywise/client';
 import type { Runtime } from './runtime';
 import { createLatestRefresh } from './latest-refresh';
+import { gameHeaderLayout } from './game-header-layout';
 import {
   Button,
   Card,
@@ -456,21 +457,25 @@ export function GameScreen({
           keyboardShouldPersistTaps="handled"
           stickyHeaderIndices={[0]}
         >
-          <View style={[styles.between, { backgroundColor: colors.paper, paddingVertical: 8 }]}>
+          <View
+            style={[
+              gameHeaderLayout.container,
+              { backgroundColor: colors.paper, paddingVertical: 8 },
+            ]}
+          >
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="My Games"
               onPress={onBack}
               hitSlop={10}
-              style={({ pressed }) => ({
-                minHeight: 40,
-                justifyContent: 'center',
-                opacity: pressed ? 0.65 : 1,
-              })}
+              style={({ pressed }) => [
+                gameHeaderLayout.back,
+                { opacity: pressed ? 0.65 : 1 },
+              ]}
             >
               <Text style={{ color: colors.ink, fontSize: 15, fontWeight: '600' }}>‹ My Games</Text>
             </Pressable>
-            <View style={[styles.row, { flexWrap: 'nowrap' }]}>
+            <View style={gameHeaderLayout.actions}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Leaderboard"
