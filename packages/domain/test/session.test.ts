@@ -109,6 +109,80 @@ describe('GameSession operations', () => {
     expect(leaderboard(game).find((row) => row.subjectId === ada!.id)?.total).toBe(7);
   });
 
+  it('lets a Player rename their Game session identity only when self-naming is allowed', () => {
+    let game = createGame(
+      { players: ['Ada'], settings: { allowSelfNaming: true } },
+      host,
+      'self-name',
+    );
+    const player = game.players[0]!;
+    game = applyOperation(game, host, op({ type: 'share', code: 'ABC234' }));
+    const guest: Actor = { identityId: 'ada', deviceId: 'ada-phone', epoch: 1 };
+    game = applyOperation(
+      game,
+      guest,
+      op({ type: 'join', code: 'ABC234', name: 'Ada', role: 'player', claimPlayerId: player.id }),
+    );
+    const other: Actor = { identityId: 'other', deviceId: 'other-phone', epoch: 1 };
+    game = applyOperation(
+      game,
+      other,
+      op({ type: 'join', code: 'ABC234', name: 'Other', role: 'spectator' }),
+    );
+
+    game = applyOperation(game, guest, op({ type: 'player', playerId: player.id, name: 'Ada G.' }));
+
+    expect(game.players[0]?.name).toBe('Ada G.');
+    expect(() =>
+      applyOperation(game, other, op({ type: 'player', playerId: player.id, name: 'Ada H.' })),
+    ).toThrow('You can only manage your own player.');
+  });
+
+  it('lets assigned Team members rename their Team while keeping Team settings host-only', () => {
+    let game = createGame(
+      {
+        players: ['Ada', 'Lin'],
+        teams: ['Blue'],
+        teamAssignments: { Ada: 'Blue', Lin: 'Blue' },
+        settings: { gameType: 'team' },
+      },
+      host,
+      'team-name',
+    );
+    const [ada, lin] = game.players;
+    const team = game.teams[0]!;
+    game = applyOperation(game, host, op({ type: 'share', code: 'ABC234' }));
+    const guest: Actor = { identityId: 'ada', deviceId: 'ada-phone', epoch: 1 };
+    game = applyOperation(
+      game,
+      guest,
+      op({ type: 'join', code: 'ABC234', name: 'Ada', role: 'player', claimPlayerId: ada!.id }),
+    );
+    const other: Actor = { identityId: 'other', deviceId: 'other-phone', epoch: 1 };
+    game = applyOperation(
+      game,
+      other,
+      op({ type: 'join', code: 'ABC234', name: 'Other', role: 'spectator' }),
+    );
+
+    game = applyOperation(game, guest, op({ type: 'team', teamId: team.id, name: 'Blue Jays' }));
+    expect(game.teams[0]?.name).toBe('Blue Jays');
+    expect(() =>
+      applyOperation(game, other, op({ type: 'team', teamId: team.id, name: 'Reds' })),
+    ).toThrow('You can only rename a team you belong to.');
+    expect(() =>
+      applyOperation(
+        game,
+        guest,
+        op({ type: 'team', teamId: team.id, eligible: false, name: 'Blue Jays' }),
+      ),
+    ).toThrow('Only the host can change team settings.');
+
+    game = applyOperation(game, host, op({ type: 'team', teamId: team.id, name: 'Home' }));
+    expect(game.teams[0]?.name).toBe('Home');
+    expect(lin?.teamId).toBe(team.id);
+  });
+
   it('Player removal removes the Player score entries while preserving Team scores', () => {
     let game = createGame(
       {

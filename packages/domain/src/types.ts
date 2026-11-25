@@ -192,7 +192,12 @@ export const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('add_player'), name, teamId: id.optional() }),
   z.object({ type: z.literal('remove_player'), playerId: id }),
   z.object({ type: z.literal('add_team'), name }),
-  z.object({ type: z.literal('team'), teamId: id, eligible: z.boolean() }),
+  z.object({
+    type: z.literal('team'),
+    teamId: id,
+    name: name.optional(),
+    eligible: z.boolean().optional(),
+  }),
   z.object({ type: z.literal('assign_team'), playerId: id, teamId: id.nullable() }),
   z.object({ type: z.literal('team_submitter'), teamId: id, playerId: id.nullable() }),
   z.object({

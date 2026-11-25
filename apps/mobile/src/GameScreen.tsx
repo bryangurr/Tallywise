@@ -634,71 +634,29 @@ export function GameScreen({
                   (score) => score.subjectId === subject.id && score.status === 'pending',
                 );
                 return (
-                  <Card key={subject.id}>
-                    <View style={styles.between}>
-                      <Text style={styles.heading}>{subject.name}</Text>
-                      <Text style={{ fontSize: 38, fontWeight: '700', color: colors.ink }}>
-                        {row.total}
-                      </Text>
-                    </View>
-                    {pending.length > 0 && (
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => setReviewScore(pending[0]!.id)}
-                      >
-                        <Text style={styles.label}>
-                          {pending.length} pending {pending.length === 1 ? 'score' : 'scores'} · tap
-                          to review
-                        </Text>
-                      </Pressable>
-                    )}
-                    {canAddScoreFor(game, runtime.sessions.actor.identityId, subject.id) && (
-                      <View style={styles.row}>
-                        {([-1, 1] as const).map((change) => (
-                          <Pressable
-                            key={change}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Record ${change > 0 ? 'plus' : 'minus'} one point for ${subject.name}`}
-                            onPress={() =>
-                              void run(() =>
-                                dispatch({
-                                  type: 'score',
-                                  subjectId: subject.id,
-                                  trackerId: game.settings.primaryTrackerId,
-                                  value: change,
-                                }),
-                              )
-                            }
-                            style={{
-                              minWidth: 52,
-                              height: 42,
-                              borderRadius: 12,
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              backgroundColor: colors.white,
-                              borderWidth: 1,
-                              borderColor: change < 0 ? colors.red : colors.line,
-                            }}
-                          >
-                            <Text
-                              style={{
-                                color: change < 0 ? colors.red : colors.ink,
-                                fontWeight: '600',
-                              }}
-                            >
-                              {change > 0 ? '+1' : '−1'}
-                            </Text>
-                          </Pressable>
-                        ))}
-                        <Button
-                          title="+ Record score"
-                          secondary
-                          small
-                          onPress={() => setEditing({ subjectId: subject.id })}
-                        />
-                      </View>
-                    )}
-                  </Card>
+                  <ScoreCard
+                    key={subject.id}
+                    game={game}
+                    subject={subject}
+                    total={row.total}
+                    host={host}
+                    identityId={runtime.sessions.actor.identityId}
+                    pending={pending}
+                    canScore={canAddScoreFor(game, runtime.sessions.actor.identityId, subject.id)}
+                    onReview={() => setReviewScore(pending[0]!.id)}
+                    onScore={() => setEditing({ subjectId: subject.id })}
+                    onQuickScore={(value) =>
+                      run(() =>
+                        dispatch({
+                          type: 'score',
+                          subjectId: subject.id,
+                          trackerId: game.settings.primaryTrackerId,
+                          value,
+                        }),
+                      )
+                    }
+                    onDispatch={(command) => run(() => dispatch(command))}
+                  />
                 );
               })}
               {game.scores.some((score) => score.status === 'pending') && !host && (
@@ -1420,6 +1378,160 @@ function SelfRename({
         secondary
         onPress={() => dispatch({ type: 'player', playerId: player.id, name })}
       />
+    </Card>
+  );
+}
+
+function ScoreCard({
+  game,
+  subject,
+  total,
+  host,
+  identityId,
+  pending,
+  canScore,
+  onReview,
+  onScore,
+  onQuickScore,
+  onDispatch,
+}: {
+  game: Game;
+  subject: ReturnType<typeof subjects>[number];
+  total: number;
+  host: boolean;
+  identityId: string;
+  pending: Score[];
+  canScore: boolean;
+  onReview: () => void;
+  onScore: () => void;
+  onQuickScore: (value: -1 | 1) => Promise<void>;
+  onDispatch: (command: Command) => Promise<void>;
+}) {
+  const [flipped, setFlipped] = useState(false);
+  const [name, setName] = useState(subject.name);
+  useEffect(() => setName(subject.name), [subject.name]);
+
+  const isTeam = game.settings.gameType === 'team';
+  const player = isTeam ? undefined : game.players.find((item) => item.id === subject.id);
+  const member = game.members.find((item) => item.identityId === identityId);
+  const mayRename =
+    host ||
+    (isTeam
+      ? Boolean(
+          member?.playerId &&
+          game.players.some((item) => item.id === member.playerId && item.teamId === subject.id),
+        )
+      : Boolean(game.settings.allowSelfNaming && member?.playerId === subject.id));
+  const flipLabel = flipped ? `Show score for ${subject.name}` : `Manage ${subject.name}`;
+
+  return (
+    <Card>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={flipLabel}
+        onPress={() => setFlipped((value) => !value)}
+      >
+        <View style={[styles.between, { minHeight: 48 }]}>
+          <Text style={styles.heading}>{subject.name}</Text>
+          <Text style={{ fontSize: 38, fontWeight: '700', color: colors.ink }}>{total}</Text>
+        </View>
+      </Pressable>
+      {flipped ? (
+        <>
+          {mayRename ? (
+            <>
+              <Field
+                label={isTeam ? 'Team name' : 'Game session name'}
+                value={name}
+                onChangeText={setName}
+              />
+              <Button
+                title="Save name"
+                secondary
+                onPress={() =>
+                  onDispatch(
+                    isTeam
+                      ? { type: 'team', teamId: subject.id, name }
+                      : { type: 'player', playerId: subject.id, name },
+                  )
+                }
+              />
+            </>
+          ) : (
+            <Text style={styles.muted}>
+              {isTeam
+                ? 'Only a team member or the host can rename this team.'
+                : game.settings.allowSelfNaming
+                  ? 'Only you or the host can rename this player.'
+                  : 'Ask the host to change this player’s name.'}
+            </Text>
+          )}
+          {host && player && player.status !== 'departed' && (
+            <View style={{ gap: 8 }}>
+              <Text style={styles.label}>Player status</Text>
+              <View style={styles.row}>
+                <Button
+                  title="Active"
+                  small
+                  secondary={player.status !== 'active'}
+                  disabled={player.status === 'active'}
+                  onPress={() =>
+                    onDispatch({ type: 'player', playerId: player.id, status: 'active' })
+                  }
+                />
+                <Button
+                  title="View-only"
+                  small
+                  secondary={player.status !== 'view_only'}
+                  disabled={player.status === 'view_only'}
+                  onPress={() =>
+                    onDispatch({ type: 'player', playerId: player.id, status: 'view_only' })
+                  }
+                />
+              </View>
+            </View>
+          )}
+        </>
+      ) : null}
+      {pending.length > 0 && (
+        <Pressable accessibilityRole="button" onPress={onReview}>
+          <Text style={styles.label}>
+            {pending.length} pending {pending.length === 1 ? 'score' : 'scores'} · tap to review
+          </Text>
+        </Pressable>
+      )}
+      {canScore && (
+        <View style={styles.row}>
+          {([-1, 1] as const).map((change) => (
+            <Pressable
+              key={change}
+              accessibilityRole="button"
+              accessibilityLabel={`Record ${change > 0 ? 'plus' : 'minus'} one point for ${subject.name}`}
+              onPress={() => void onQuickScore(change)}
+              style={{
+                minWidth: 52,
+                height: 42,
+                borderRadius: 12,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: colors.white,
+                borderWidth: 1,
+                borderColor: change < 0 ? colors.red : colors.line,
+              }}
+            >
+              <Text
+                style={{
+                  color: change < 0 ? colors.red : colors.ink,
+                  fontWeight: '600',
+                }}
+              >
+                {change > 0 ? '+1' : '−1'}
+              </Text>
+            </Pressable>
+          ))}
+          <Button title="+ Record score" secondary small onPress={onScore} />
+        </View>
+      )}
     </Card>
   );
 }
