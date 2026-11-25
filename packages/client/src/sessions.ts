@@ -108,7 +108,7 @@ export class GameSessions {
       }
       if (
         error instanceof GameError &&
-        (error.code === 'forbidden' || error.code === 'invalid_state')
+        (error.code === 'forbidden' || error.code === 'invalid_state' || error.code === 'conflict')
       ) {
         return { kind: 'rejected', error };
       }
