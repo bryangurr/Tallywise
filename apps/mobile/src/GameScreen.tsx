@@ -450,7 +450,7 @@ export function GameScreen({
         </Modal>
       ) : (
         <ScrollView
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[styles.content, { paddingTop: 0 }]}
           keyboardShouldPersistTaps="handled"
           stickyHeaderIndices={[0]}
         >
@@ -642,16 +642,19 @@ export function GameScreen({
                     host={host}
                     identityId={runtime.sessions.actor.identityId}
                     pending={pending}
-                    canScore={
-                      game.lifecycle === 'active' &&
-                      !game.paused &&
-                      !game.reconciling &&
-                      mayScore(subject.id) &&
-                      subject.status !== 'departed' &&
-                      !(subject.eliminated && game.settings.winRule === 'last_standing')
-                    }
+                    canScore={canAddScoreFor(game, runtime.sessions.actor.identityId, subject.id)}
                     onReview={() => setReviewScore(pending[0]!.id)}
                     onScore={() => setEditing({ subjectId: subject.id })}
+                    onQuickScore={(value) =>
+                      run(() =>
+                        dispatch({
+                          type: 'score',
+                          subjectId: subject.id,
+                          trackerId: game.settings.primaryTrackerId,
+                          value,
+                        }),
+                      )
+                    }
                     onDispatch={(command) => run(() => dispatch(command))}
                   />
                 );
@@ -1389,6 +1392,7 @@ function ScoreCard({
   canScore,
   onReview,
   onScore,
+  onQuickScore,
   onDispatch,
 }: {
   game: Game;
@@ -1400,6 +1404,7 @@ function ScoreCard({
   canScore: boolean;
   onReview: () => void;
   onScore: () => void;
+  onQuickScore: (value: -1 | 1) => Promise<void>;
   onDispatch: (command: Command) => Promise<void>;
 }) {
   const [flipped, setFlipped] = useState(false);
@@ -1495,7 +1500,38 @@ function ScoreCard({
           </Text>
         </Pressable>
       )}
-      {canScore && <Button title="+ Record score" secondary small onPress={onScore} />}
+      {canScore && (
+        <View style={styles.row}>
+          {([-1, 1] as const).map((change) => (
+            <Pressable
+              key={change}
+              accessibilityRole="button"
+              accessibilityLabel={`Record ${change > 0 ? 'plus' : 'minus'} one point for ${subject.name}`}
+              onPress={() => void onQuickScore(change)}
+              style={{
+                minWidth: 52,
+                height: 42,
+                borderRadius: 12,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: colors.white,
+                borderWidth: 1,
+                borderColor: change < 0 ? colors.red : colors.line,
+              }}
+            >
+              <Text
+                style={{
+                  color: change < 0 ? colors.red : colors.ink,
+                  fontWeight: '600',
+                }}
+              >
+                {change > 0 ? '+1' : '−1'}
+              </Text>
+            </Pressable>
+          ))}
+          <Button title="+ Record score" secondary small onPress={onScore} />
+        </View>
+      )}
     </Card>
   );
 }
