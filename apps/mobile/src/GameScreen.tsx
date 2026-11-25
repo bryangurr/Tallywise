@@ -450,7 +450,7 @@ export function GameScreen({
         </Modal>
       ) : (
         <ScrollView
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[styles.content, { paddingTop: 0 }]}
           keyboardShouldPersistTaps="handled"
           stickyHeaderIndices={[0]}
         >
