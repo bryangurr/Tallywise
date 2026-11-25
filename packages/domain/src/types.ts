@@ -4,6 +4,19 @@ const id = z.string().min(1).max(160);
 const name = z.string().trim().min(1).max(80);
 const gameName = z.string().trim().max(80);
 const integer = z.number().int().min(-1_000_000_000).max(1_000_000_000);
+export const scoreCardColorSchema = z.enum([
+  'coral',
+  'orange',
+  'gold',
+  'mint',
+  'teal',
+  'sky',
+  'blue',
+  'lavender',
+  'plum',
+  'rose',
+]);
+export type ScoreCardColor = z.infer<typeof scoreCardColorSchema>;
 export const settingsSchema = z.object({
   gameType: z.enum(['individual', 'team']).default('individual'),
   scoringFormat: z.enum(['score', 'life']).default('score'),
@@ -59,6 +72,7 @@ export interface Player {
   joinedRound: number;
   eligible: boolean;
   eliminated: boolean;
+  color?: ScoreCardColor | null;
 }
 export interface Team {
   id: string;
@@ -68,6 +82,7 @@ export interface Team {
   joinedRound: number;
   eliminated: boolean;
   status: 'active' | 'departed';
+  color?: ScoreCardColor | null;
 }
 export interface Member {
   identityId: string;
@@ -196,6 +211,7 @@ export const commandSchema = z.discriminatedUnion('type', [
     type: z.literal('team'),
     teamId: id,
     name: name.optional(),
+    color: scoreCardColorSchema.nullable().optional(),
     eligible: z.boolean().optional(),
   }),
   z.object({ type: z.literal('assign_team'), playerId: id, teamId: id.nullable() }),
@@ -204,6 +220,7 @@ export const commandSchema = z.discriminatedUnion('type', [
     type: z.literal('player'),
     playerId: id,
     name: name.optional(),
+    color: scoreCardColorSchema.nullable().optional(),
     status: z.enum(['active', 'view_only', 'departed']).optional(),
     eligible: z.boolean().optional(),
   }),
@@ -224,6 +241,7 @@ export type OperationInput = z.input<typeof operationSchema>;
 export interface LeaderboardRow {
   subjectId: string;
   name: string;
+  color?: ScoreCardColor | null;
   total: number;
   totals: Record<string, number>;
   eligible: boolean;

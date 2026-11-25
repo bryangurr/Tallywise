@@ -29,6 +29,7 @@ import {
   type ReconciliationPlan,
   type Resolution,
   type Score,
+  type ScoreCardColor,
 } from '@tallywise/domain';
 import { setupFromGame, type SavedGame } from '@tallywise/client';
 import type { Runtime } from './runtime';
@@ -48,6 +49,21 @@ import {
   styles,
 } from './ui';
 import { Controls } from './Controls';
+
+const scoreCardTints: Record<ScoreCardColor, string> = {
+  coral: '#F8DDD6',
+  orange: '#F8E4CE',
+  gold: '#F5EBC7',
+  mint: '#DCEBDD',
+  teal: '#D6ECE8',
+  sky: '#DDEBF4',
+  blue: '#DFE4F6',
+  lavender: '#EAE2F2',
+  plum: '#EEDDED',
+  rose: '#F4DFE3',
+};
+const scoreCardBackground = (color: ScoreCardColor | null | undefined) =>
+  color ? scoreCardTints[color] : colors.white;
 
 export function GameScreen({
   runtime,
@@ -663,7 +679,17 @@ export function GameScreen({
                 <Card>
                   <Text style={styles.label}>Pending proposals</Text>
                   {leaderboard(game, true).map((row) => (
-                    <View key={row.subjectId} style={styles.between}>
+                    <View
+                      key={row.subjectId}
+                      style={[
+                        styles.between,
+                        {
+                          backgroundColor: scoreCardBackground(row.color),
+                          padding: 8,
+                          borderRadius: 10,
+                        },
+                      ]}
+                    >
                       <Text style={styles.muted}>{row.name}</Text>
                       <Text style={styles.body}>{row.total}</Text>
                     </View>
@@ -888,7 +914,13 @@ function Podium({ rows, onClose }: { rows: ReturnType<typeof leaderboard>; onClo
             {rows.map((row, index) => (
               <Card
                 key={row.subjectId}
-                style={index === 0 ? { backgroundColor: colors.green } : undefined}
+                style={{
+                  backgroundColor: row.color
+                    ? scoreCardBackground(row.color)
+                    : index === 0
+                      ? colors.green
+                      : colors.white,
+                }}
               >
                 <View style={styles.between}>
                   <Text style={styles.heading}>
@@ -1181,6 +1213,7 @@ function HistoryGrid({
     padding: 10,
     borderLeftWidth: 1,
     borderColor: colors.line,
+    backgroundColor: scoreCardBackground(list.find((item) => item.id === subjectId)?.color),
   });
   const valueFor = (subjectId: string, roundNumber: number) =>
     roundValue(game, subjectId, primary, roundNumber);
@@ -1218,7 +1251,15 @@ function HistoryGrid({
       >
         <View style={[styles.row, { backgroundColor: colors.white }]}>
           {list.map((subject) => (
-            <Text key={subject.id} numberOfLines={1} style={[styles.label, cellStyle(subject.id)]}>
+            <Text
+              key={subject.id}
+              numberOfLines={1}
+              style={[
+                styles.label,
+                cellStyle(subject.id),
+                { backgroundColor: scoreCardBackground(subject.color) },
+              ]}
+            >
               {subject.name}
             </Text>
           ))}
@@ -1255,7 +1296,13 @@ function HistoryGrid({
               {list.map((subject) => {
                 const total = history.totals[subject.id] ?? tracker?.startingValue ?? 0;
                 return (
-                  <View key={subject.id} style={cellStyle(subject.id)}>
+                  <View
+                    key={subject.id}
+                    style={[
+                      cellStyle(subject.id),
+                      { backgroundColor: scoreCardBackground(subject.color) },
+                    ]}
+                  >
                     <Text style={styles.heading}>{total}</Text>
                     {canAddScoreFor(game, identityId, subject.id) && (
                       <Pressable
@@ -1422,10 +1469,21 @@ function ScoreCard({
           game.players.some((item) => item.id === member.playerId && item.teamId === subject.id),
         )
       : Boolean(game.settings.allowSelfNaming && member?.playerId === subject.id));
+  const mayChangeColor =
+    host ||
+    (isTeam
+      ? Boolean(
+          member?.playerId &&
+          game.players.some((item) => item.id === member.playerId && item.teamId === subject.id),
+        )
+      : member?.playerId === subject.id);
+  const currentColor = isTeam
+    ? (game.teams.find((item) => item.id === subject.id)?.color ?? null)
+    : (player?.color ?? null);
   const flipLabel = flipped ? `Show score for ${subject.name}` : `Manage ${subject.name}`;
 
   return (
-    <Card>
+    <Card style={{ backgroundColor: scoreCardBackground(currentColor) }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={flipLabel}
@@ -1464,6 +1522,62 @@ function ScoreCard({
                 : game.settings.allowSelfNaming
                   ? 'Only you or the host can rename this player.'
                   : 'Ask the host to change this player’s name.'}
+            </Text>
+          )}
+          {mayChangeColor ? (
+            <View style={{ gap: 8 }}>
+              <Text style={styles.label}>Card color</Text>
+              <View style={styles.row}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Use neutral card color"
+                  accessibilityState={{ selected: currentColor === null }}
+                  onPress={() =>
+                    onDispatch(
+                      isTeam
+                        ? { type: 'team', teamId: subject.id, color: null }
+                        : { type: 'player', playerId: subject.id, color: null },
+                    )
+                  }
+                  style={{
+                    width: 38,
+                    height: 38,
+                    borderRadius: 19,
+                    borderWidth: currentColor === null ? 3 : 1,
+                    borderColor: currentColor === null ? colors.ink : colors.line,
+                    backgroundColor: colors.white,
+                  }}
+                />
+                {(Object.keys(scoreCardTints) as ScoreCardColor[]).map((color) => (
+                  <Pressable
+                    key={color}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Set card color to ${color}`}
+                    accessibilityState={{ selected: currentColor === color }}
+                    onPress={() =>
+                      onDispatch(
+                        isTeam
+                          ? { type: 'team', teamId: subject.id, color }
+                          : { type: 'player', playerId: subject.id, color },
+                      )
+                    }
+                    style={{
+                      width: 38,
+                      height: 38,
+                      borderRadius: 19,
+                      borderWidth: currentColor === color ? 3 : 1,
+                      borderColor: currentColor === color ? colors.ink : colors.line,
+                      backgroundColor: scoreCardTints[color],
+                    }}
+                  />
+                ))}
+              </View>
+            </View>
+          ) : (
+            <Text style={styles.muted}>
+              {isTeam
+                ? 'Only a team member or the host can change this team’s color.'
+                : 'Only you or the host can change this player’s color.'}
             </Text>
           )}
           {host && player && player.status !== 'departed' && (

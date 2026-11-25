@@ -109,6 +109,56 @@ describe('GameSession operations', () => {
     expect(leaderboard(game).find((row) => row.subjectId === ada!.id)?.total).toBe(7);
   });
 
+  it('lets Players change only their own score-card color and lets the Host change any color', () => {
+    let game = createGame(
+      {
+        players: ['Ada', 'Lin'],
+        teams: ['Blue'],
+        teamAssignments: { Ada: 'Blue', Lin: 'Blue' },
+        settings: { gameType: 'team' },
+      },
+      host,
+      'score-card-colors',
+    );
+    const [ada, lin] = game.players;
+    const team = game.teams[0]!;
+    expect(ada?.color ?? null).toBeNull();
+    expect(team.color ?? null).toBeNull();
+    game = applyOperation(game, host, op({ type: 'share', code: 'ABC234' }));
+    const adaActor: Actor = { identityId: 'ada', deviceId: 'ada-phone', epoch: 1 };
+    game = applyOperation(
+      game,
+      adaActor,
+      op({ type: 'join', code: 'ABC234', name: 'Ada', role: 'player', claimPlayerId: ada!.id }),
+    );
+    const spectator: Actor = { identityId: 'watcher', deviceId: 'watcher-phone', epoch: 1 };
+    game = applyOperation(
+      game,
+      spectator,
+      op({ type: 'join', code: 'ABC234', name: 'Watch', role: 'spectator' }),
+    );
+
+    game = applyOperation(
+      game,
+      adaActor,
+      op({ type: 'player', playerId: ada!.id, color: 'coral' }),
+    );
+    game = applyOperation(game, adaActor, op({ type: 'team', teamId: team.id, color: 'sky' }));
+    expect(game.players.find((player) => player.id === ada!.id)?.color).toBe('coral');
+    expect(game.teams.find((item) => item.id === team.id)?.color).toBe('sky');
+    expect(() =>
+      applyOperation(game, adaActor, op({ type: 'player', playerId: lin!.id, color: 'plum' })),
+    ).toThrow('You can only manage your own player.');
+    expect(() =>
+      applyOperation(game, spectator, op({ type: 'team', teamId: team.id, color: 'plum' })),
+    ).toThrow('You can only change the color of a team you belong to.');
+
+    game = applyOperation(game, host, op({ type: 'player', playerId: lin!.id, color: 'mint' }));
+    game = applyOperation(game, host, op({ type: 'team', teamId: team.id, color: null }));
+    expect(game.players.find((player) => player.id === lin!.id)?.color).toBe('mint');
+    expect(game.teams.find((item) => item.id === team.id)?.color ?? null).toBeNull();
+  });
+
   it('lets a Player rename their Game session identity only when self-naming is allowed', () => {
     let game = createGame(
       { players: ['Ada'], settings: { allowSelfNaming: true } },

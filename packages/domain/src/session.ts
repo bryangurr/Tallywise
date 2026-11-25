@@ -354,25 +354,33 @@ export function applyOperation(input: Game, actor: Actor, raw: unknown): Game {
       const team = game.teams.find((item) => item.id === command.teamId);
       ensure(team, 'invalid_team', 'Choose an existing team.');
       if (!host) {
-        ensure(command.name !== undefined, 'forbidden', 'Only the host can change team settings.');
+        ensure(
+          command.name !== undefined || command.color !== undefined,
+          'forbidden',
+          'Only the host can change team settings.',
+        );
         ensure(
           command.eligible === undefined,
           'forbidden',
           'Only the host can change team settings.',
         );
-        ensure(
-          command.name === undefined ||
+        if (command.name !== undefined || command.color !== undefined) {
+          ensure(
             game.members.some((member) => {
               if (member.identityId !== actor.identityId || !member.playerId) return false;
               return game.players.some(
                 (player) => player.id === member.playerId && player.teamId === team.id,
               );
             }),
-          'forbidden',
-          'You can only rename a team you belong to.',
-        );
+            'forbidden',
+            command.name !== undefined
+              ? 'You can only rename a team you belong to.'
+              : 'You can only change the color of a team you belong to.',
+          );
+        }
       }
       if (command.name) team.name = command.name;
+      if (command.color !== undefined) team.color = command.color;
       if (command.eligible !== undefined) team.eligible = command.eligible;
       break;
     }
@@ -398,7 +406,7 @@ export function applyOperation(input: Game, actor: Actor, raw: unknown): Game {
           'You can only manage your own player.',
         );
         ensure(
-          !command.name || game.settings.allowSelfNaming,
+          command.name === undefined || game.settings.allowSelfNaming,
           'forbidden',
           'Ask the host to change your name.',
         );
@@ -410,6 +418,7 @@ export function applyOperation(input: Game, actor: Actor, raw: unknown): Game {
         );
       }
       if (command.name) player.name = command.name;
+      if (command.color !== undefined) player.color = command.color;
       if (command.status) player.status = command.status;
       if (command.eligible !== undefined) player.eligible = command.eligible;
       break;

@@ -63,6 +63,45 @@ it('resumes scores and a durable outbox after restart without replaying an opera
   expect((await sessions.resume(game.id)).queue).toHaveLength(1);
 });
 
+it('persists an offline score-card color change and syncs it after restart', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  let remoteGame = createGame({ players: ['Ada'] }, actor, 'color-sync');
+  const transport: Transport = {
+    publish: async (record) => {
+      remoteGame = { ...record.game, shared: true };
+      return remoteGame;
+    },
+    fetch: async () => remoteGame,
+    delete: async () => {},
+    mutate: async (_gameId, _operation, _actor) => remoteGame,
+    sync: async (record, syncActor) => {
+      for (const operation of record.queue)
+        remoteGame = applyOperation(remoteGame, syncActor, operation);
+      return { game: remoteGame, plan: null };
+    },
+    resolve: async () => remoteGame,
+    join: async () => ({ game: null, gameId: remoteGame.id }),
+  };
+  let sessions = new GameSessions(store, actor, transport);
+  const game = await sessions.create({ players: ['Ada'] });
+  await sessions.publish(game.id);
+  await sessions.dispatch(
+    game.id,
+    { type: 'player', playerId: game.players[0]!.id, color: 'coral' },
+    { offline: true },
+  );
+  sessions = new GameSessions(store, actor, transport);
+  expect((await sessions.resume(game.id)).game.players[0]?.color).toBe('coral');
+  expect((await sessions.resume(game.id)).queue).toHaveLength(1);
+
+  await sessions.sync(game.id);
+
+  expect(remoteGame.players[0]?.color).toBe('coral');
+  expect((await sessions.resume(game.id)).queue).toHaveLength(0);
+});
+
 it('preserves independent Table rules across rapid settings actions', async () => {
   const store = new SqliteStore(database());
   await store.initialize();
