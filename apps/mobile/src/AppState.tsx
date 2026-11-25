@@ -12,6 +12,7 @@ export type AppTab = 'home' | 'presets' | 'join' | 'account';
 type AppStateValue = {
   runtime: Runtime | null;
   error: string | null;
+  accountSyncRecovered: () => void;
   setError: (error: string | null) => void;
   gameId: string | null;
   setGameId: (id: string | null) => void;
@@ -39,6 +40,7 @@ export function AppStateProvider({ children }: PropsWithChildren) {
   const error = latestAppError(appErrors);
   const setError = (next: string | null, operation = 'app') =>
     setAppErrors((errors) => updateAppErrors(errors, operation, next));
+  const accountSyncRecovered = () => setError(null, 'account-restore');
   const [gameId, setGameId] = useState<string | null>(null);
   const [pendingShareGameId, setPendingShareGameId] = useState<string | null>(null);
   const [setup, setSetup] = useState(false);
@@ -153,6 +155,7 @@ export function AppStateProvider({ children }: PropsWithChildren) {
       value={{
         runtime,
         error,
+        accountSyncRecovered,
         setError,
         gameId,
         setGameId,
