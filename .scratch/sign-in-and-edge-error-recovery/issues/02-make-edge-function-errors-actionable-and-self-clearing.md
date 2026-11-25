@@ -15,3 +15,4 @@
 
 - Implemented transport error parsing, safe operation/status/code diagnostics, typed fallbacks for authorization and conflict responses, and operation-scoped app-wide error clearing. Targeted tests and typecheck pass.
 - The backup-path change points to `sync` as the recurring request, but this checkout does not include a rejected response or reproduction log to establish the exact server-side cause. Capture the diagnostic operation/status/code and safe server message during reproduction before marking that criterion complete.
+- The handoff mentions an earlier post-login 409 investigation but provides no response details, reproduction steps, or root-cause conclusion, and repository history contains no captured rejected response. Keep the investigation criterion open and this ticket `ready-for-human` until a reproduction records the request operation, HTTP status/error code, safe server message, and steps that trigger it.

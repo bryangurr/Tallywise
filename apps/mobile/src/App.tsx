@@ -23,6 +23,7 @@ export default function App({ tab, navigate }: { tab: AppTab; navigate: (tab: Ap
   const {
     runtime,
     error,
+    accountSyncRecovered,
     gameId,
     setGameId,
     pendingShareGameId,
@@ -109,6 +110,7 @@ export default function App({ tab, navigate }: { tab: AppTab; navigate: (tab: Ap
         ) : tab === 'account' ? (
           <AccountScreen
             runtime={runtime}
+            onSyncRecovered={accountSyncRecovered}
             onSignedIn={() => {
               if (pendingShareGameId) setGameId(pendingShareGameId);
             }}

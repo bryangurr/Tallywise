@@ -19,4 +19,13 @@ describe('app-wide operation errors', () => {
     errors = updateAppErrors(errors, 'account-restore', null);
     expect(latestAppError(errors)).toBe('Storage could not open.');
   });
+
+  it('clears a failed account restore after Account screen sync succeeds', () => {
+    let errors = updateAppErrors([], 'account-restore', 'Guest game merge failed.');
+    errors = updateAppErrors(errors, 'pending-deletions', 'Could not delete the game.');
+
+    errors = updateAppErrors(errors, 'account-restore', null);
+
+    expect(latestAppError(errors)).toBe('Could not delete the game.');
+  });
 });
