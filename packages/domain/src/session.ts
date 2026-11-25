@@ -141,7 +141,7 @@ export function applyOperation(input: Game, actor: Actor, raw: unknown): Game {
       'editor_changed',
       'Another device is editing this game. Unsynced changes need review.',
     );
-  const publicCommands = ['join', 'score', 'player'];
+  const publicCommands = ['join', 'score', 'player', 'team'];
   ensure(host || publicCommands.includes(command.type), 'forbidden', 'Only the host can do that.');
   const allowedAfterEnd = ['reopen', 'takeover', 'rotate_invitation'];
   ensure(
@@ -353,7 +353,27 @@ export function applyOperation(input: Game, actor: Actor, raw: unknown): Game {
     case 'team': {
       const team = game.teams.find((item) => item.id === command.teamId);
       ensure(team, 'invalid_team', 'Choose an existing team.');
-      team.eligible = command.eligible;
+      if (!host) {
+        ensure(command.name !== undefined, 'forbidden', 'Only the host can change team settings.');
+        ensure(
+          command.eligible === undefined,
+          'forbidden',
+          'Only the host can change team settings.',
+        );
+        ensure(
+          command.name === undefined ||
+            game.members.some((member) => {
+              if (member.identityId !== actor.identityId || !member.playerId) return false;
+              return game.players.some(
+                (player) => player.id === member.playerId && player.teamId === team.id,
+              );
+            }),
+          'forbidden',
+          'You can only rename a team you belong to.',
+        );
+      }
+      if (command.name) team.name = command.name;
+      if (command.eligible !== undefined) team.eligible = command.eligible;
       break;
     }
     case 'team_submitter': {
