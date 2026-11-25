@@ -49,21 +49,7 @@ import {
   styles,
 } from './ui';
 import { Controls } from './Controls';
-
-const scoreCardTints: Record<ScoreCardColor, string> = {
-  coral: '#F8DDD6',
-  orange: '#F8E4CE',
-  gold: '#F5EBC7',
-  mint: '#DCEBDD',
-  teal: '#D6ECE8',
-  sky: '#DDEBF4',
-  blue: '#DFE4F6',
-  lavender: '#EAE2F2',
-  plum: '#EEDDED',
-  rose: '#F4DFE3',
-};
-const scoreCardBackground = (color: ScoreCardColor | null | undefined) =>
-  color ? scoreCardTints[color] : colors.white;
+import { scoreCardBackground, scoreCardTints } from './score-card-colors';
 
 export function GameScreen({
   runtime,
@@ -1429,6 +1415,17 @@ function SelfRename({
   );
 }
 
+type ManagedSubject = { type: 'team' | 'player'; id: string };
+
+function managedSubjectCommand(
+  subject: ManagedSubject,
+  patch: { name?: string; color?: ScoreCardColor | null },
+): Command {
+  return subject.type === 'team'
+    ? { type: 'team', teamId: subject.id, ...patch }
+    : { type: 'player', playerId: subject.id, ...patch };
+}
+
 function ScoreCard({
   game,
   subject,
@@ -1459,24 +1456,21 @@ function ScoreCard({
   useEffect(() => setName(subject.name), [subject.name]);
 
   const isTeam = game.settings.gameType === 'team';
+  const managedSubject = { type: isTeam ? 'team' : 'player', id: subject.id } as const;
   const player = isTeam ? undefined : game.players.find((item) => item.id === subject.id);
   const member = game.members.find((item) => item.identityId === identityId);
+  const memberPlayer = member?.playerId
+    ? game.players.find((item) => item.id === member.playerId)
+    : undefined;
+  const memberBelongsToTeam = memberPlayer?.teamId === subject.id;
   const mayRename =
     host ||
     (isTeam
-      ? Boolean(
-          member?.playerId &&
-          game.players.some((item) => item.id === member.playerId && item.teamId === subject.id),
-        )
+      ? memberBelongsToTeam
       : Boolean(game.settings.allowSelfNaming && member?.playerId === subject.id));
   const mayChangeColor =
     host ||
-    (isTeam
-      ? Boolean(
-          member?.playerId &&
-          game.players.some((item) => item.id === member.playerId && item.teamId === subject.id),
-        )
-      : member?.playerId === subject.id);
+    (isTeam ? memberBelongsToTeam : member?.playerId === subject.id);
   const currentColor = isTeam
     ? (game.teams.find((item) => item.id === subject.id)?.color ?? null)
     : (player?.color ?? null);
@@ -1499,7 +1493,7 @@ function ScoreCard({
           {mayRename ? (
             <>
               <Field
-                label={isTeam ? 'Team name' : 'Game session name'}
+                label={isTeam ? 'Team name' : 'Player name'}
                 value={name}
                 onChangeText={setName}
               />
@@ -1508,9 +1502,7 @@ function ScoreCard({
                 secondary
                 onPress={() =>
                   onDispatch(
-                    isTeam
-                      ? { type: 'team', teamId: subject.id, name }
-                      : { type: 'player', playerId: subject.id, name },
+                    managedSubjectCommand(managedSubject, { name }),
                   )
                 }
               />
@@ -1533,11 +1525,7 @@ function ScoreCard({
                   accessibilityLabel="Use neutral card color"
                   accessibilityState={{ selected: currentColor === null }}
                   onPress={() =>
-                    onDispatch(
-                      isTeam
-                        ? { type: 'team', teamId: subject.id, color: null }
-                        : { type: 'player', playerId: subject.id, color: null },
-                    )
+                    onDispatch(managedSubjectCommand(managedSubject, { color: null }))
                   }
                   style={{
                     width: 38,
@@ -1555,11 +1543,7 @@ function ScoreCard({
                     accessibilityLabel={`Set card color to ${color}`}
                     accessibilityState={{ selected: currentColor === color }}
                     onPress={() =>
-                      onDispatch(
-                        isTeam
-                          ? { type: 'team', teamId: subject.id, color }
-                          : { type: 'player', playerId: subject.id, color },
-                      )
+                      onDispatch(managedSubjectCommand(managedSubject, { color }))
                     }
                     style={{
                       width: 38,

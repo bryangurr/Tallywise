@@ -23,6 +23,7 @@ import {
   styles,
   Toggle,
 } from './ui';
+import { scoreCardBackground } from './score-card-colors';
 
 type Dispatch = (command: Command) => Promise<unknown>;
 export function Controls({
@@ -243,12 +244,17 @@ export function Controls({
                 <Choices
                   key={team.id}
                   label={team.name}
+                  labelTint={scoreCardBackground(team.color)}
                   value={team.submitterId ?? ''}
                   options={[
                     { value: '', label: 'Host only' },
                     ...game.players
                       .filter((player) => player.teamId === team.id && player.status === 'active')
-                      .map((player) => ({ value: player.id, label: player.name })),
+                      .map((player) => ({
+                        value: player.id,
+                        label: player.name,
+                        tint: scoreCardBackground(player.color),
+                      })),
                   ]}
                   onChange={(playerId) => {
                     void dispatch({
@@ -265,6 +271,7 @@ export function Controls({
                   <Toggle
                     key={team.id}
                     label={`Allow late-entry result eligibility: ${team.name}`}
+                    labelTint={scoreCardBackground(team.color)}
                     value={team.eligible}
                     onChange={(eligible) => {
                       void dispatch({ type: 'team', teamId: team.id, eligible });
@@ -334,6 +341,7 @@ export function Controls({
                       options={game.players.map((player) => ({
                         value: player.id,
                         label: player.name,
+                        tint: scoreCardBackground(player.color),
                       }))}
                       onChange={(playerId) => {
                         void dispatch({
@@ -420,7 +428,7 @@ function PlayerControls({
     };
   }, [name, open, player.name]);
   return (
-    <Card style={{ gap: 12, padding: 14 }}>
+    <Card style={{ gap: 12, padding: 14, backgroundColor: scoreCardBackground(player.color) }}>
       <View style={styles.between}>
         <Text style={styles.body}>{player.name}</Text>
         <Pressable
@@ -440,6 +448,7 @@ function PlayerControls({
       {player.joinedRound > 1 && (
         <Toggle
           label="Allow late-entry result eligibility"
+          labelTint={scoreCardBackground(player.color)}
           value={player.eligible}
           onChange={(eligible) => {
             void dispatch({ type: 'player', playerId: player.id, eligible });
@@ -452,7 +461,11 @@ function PlayerControls({
           value={player.teamId ?? ''}
           options={[
             { value: '', label: 'Unassigned' },
-            ...game.teams.map((team) => ({ value: team.id, label: team.name })),
+            ...game.teams.map((team) => ({
+              value: team.id,
+              label: team.name,
+              tint: scoreCardBackground(team.color),
+            })),
           ]}
           onChange={(teamId) => {
             void dispatch({ type: 'assign_team', playerId: player.id, teamId: teamId || null });

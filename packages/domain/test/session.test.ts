@@ -159,7 +159,7 @@ describe('GameSession operations', () => {
     expect(game.teams.find((item) => item.id === team.id)?.color ?? null).toBeNull();
   });
 
-  it('lets a Player rename their Game session identity only when self-naming is allowed', () => {
+  it('lets a Player change their name only when self-naming is allowed', () => {
     let game = createGame(
       { players: ['Ada'], settings: { allowSelfNaming: true } },
       host,

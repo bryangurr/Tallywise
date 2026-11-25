@@ -52,4 +52,11 @@ Add these Actions **repository secrets**:
 
 Review each database migration before merging it to `main`; successful migrations and function deployments affect the production project.
 
-For hosted Auth, set the email OTP send frequency to 60 seconds per address (`auth.email.max_frequency`) to match the app's resend timer. The local value is in `supabase/config.toml`; hosted project settings must be configured separately. Confirm that the configured SMTP sender and provider can deliver at the expected product volume. Provider-side limits can be stricter than Supabase Auth's per-address cooldown and cannot be changed from this repository.
+### Hosted email-code sign-in acceptance
+
+Before release, a human operator must verify both email delivery criteria in the hosted Supabase project and its SMTP provider:
+
+- Set Supabase Auth's email OTP send frequency to **60 seconds per destination address** (`auth.email.max_frequency`) to match the app's resend cooldown. Apply this in the hosted project's Auth rate-limit settings. The `max_frequency = "60s"` value in `supabase/config.toml` applies to local Supabase only; hosted project settings are configured separately and are not changed by this repository.
+- Confirm that the hosted Auth SMTP sender is configured and verified, and that the sender and provider have enough delivery capacity for expected product volume. Provider throttles or quotas may be stricter than Auth's per-address cooldown.
+
+Record acceptance of both checks during deployment. Repository configuration is not evidence that the hosted Auth setting or sender capacity has been applied or verified; those states require human confirmation in the hosted services.

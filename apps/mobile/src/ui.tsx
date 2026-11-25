@@ -222,18 +222,27 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
 }
 export function Choices<T extends string>({
   label,
+  labelTint,
   options,
   value,
   onChange,
 }: {
   label: string;
-  options: { value: T; label: string }[];
+  labelTint?: string;
+  options: { value: T; label: string; tint?: string }[];
   value: T;
   onChange: (value: T) => void;
 }) {
   return (
     <View style={{ gap: 10 }}>
-      <Text style={styles.label}>{label}</Text>
+      <Text
+        style={[
+          styles.label,
+          labelTint ? { backgroundColor: labelTint, borderRadius: 6, paddingHorizontal: 6 } : null,
+        ]}
+      >
+        {label}
+      </Text>
       <View style={styles.row}>
         {options.map((option) => (
           <Pressable
@@ -245,14 +254,14 @@ export function Choices<T extends string>({
               paddingHorizontal: 14,
               paddingVertical: 10,
               borderRadius: 12,
-              borderWidth: 1,
-              borderColor: value === option.value ? colors.ink : colors.line,
-              backgroundColor: value === option.value ? colors.ink : colors.white,
+              borderWidth: option.tint && value === option.value ? 2 : 1,
+              borderColor: value === option.value ? colors.ink : (option.tint ?? colors.line),
+              backgroundColor: option.tint ?? (value === option.value ? colors.ink : colors.white),
             }}
           >
             <Text
               style={{
-                color: value === option.value ? colors.white : colors.ink,
+                color: option.tint ? colors.ink : value === option.value ? colors.white : colors.ink,
                 fontWeight: '500',
               }}
             >
@@ -266,10 +275,12 @@ export function Choices<T extends string>({
 }
 export function Toggle({
   label,
+  labelTint,
   value,
   onChange,
 }: {
   label: string;
+  labelTint?: string;
   value: boolean;
   onChange: (value: boolean) => void;
 }) {
@@ -280,7 +291,15 @@ export function Toggle({
       onPress={() => onChange(!value)}
       style={styles.between}
     >
-      <Text style={[styles.body, { flex: 1 }]}>{label}</Text>
+      <Text
+        style={[
+          styles.body,
+          { flex: 1 },
+          labelTint ? { backgroundColor: labelTint, borderRadius: 6, paddingHorizontal: 6 } : null,
+        ]}
+      >
+        {label}
+      </Text>
       <View
         style={{
           width: 44,
