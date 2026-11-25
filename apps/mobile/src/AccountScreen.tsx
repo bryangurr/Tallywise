@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react';
 import { BackHandler, Pressable, ScrollView, Text, View } from 'react-native';
 import { emailCooldownRemaining, emailCooldownUntil, normalizeEmail } from './email-code';
+import {
+  accountSyncFailed,
+  accountSyncSucceeded,
+  accountVerificationFailed,
+  accountVerificationSucceeded,
+  initialAccountSignInState,
+} from './account-sign-in';
 import type { Runtime } from './runtime';
 import { Button, Card, ErrorText, Field, message, styles } from './ui';
 
@@ -15,11 +22,10 @@ export function AccountScreen({
 }) {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
-  const [enteringCode, setEnteringCode] = useState(false);
+  const [signIn, setSignIn] = useState(initialAccountSignInState);
   const [cooldowns, setCooldowns] = useState<Record<string, number>>({});
   const [now, setNow] = useState(Date.now());
   const [cooldownsLoaded, setCooldownsLoaded] = useState(false);
-  const [signedIn, setSignedIn] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -30,7 +36,11 @@ export function AccountScreen({
     ]).then(([userResult, savedCooldowns]) => {
       if (!mounted) return;
       const user = userResult && 'data' in userResult ? userResult.data.user : null;
-      if (user && !user.is_anonymous) setSignedIn(user.email ?? 'Signed in');
+      if (user && !user.is_anonymous)
+        setSignIn({
+          ...initialAccountSignInState,
+          signedIn: user.email ?? 'Signed in',
+        });
       setCooldowns(savedCooldowns ?? {});
       setCooldownsLoaded(true);
     });
@@ -42,15 +52,15 @@ export function AccountScreen({
   }, [runtime]);
 
   useEffect(() => {
-    if (!enteringCode || signedIn) return;
+    if (!signIn.enteringCode || signIn.signedIn) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      setEnteringCode(false);
+      setSignIn((current) => ({ ...current, enteringCode: false, authError: null }));
       setCode('');
       setError(null);
       return true;
     });
     return () => subscription.remove();
-  }, [enteringCode, signedIn]);
+  }, [signIn.enteringCode, signIn.signedIn]);
 
   const normalizedEmail = normalizeEmail(email);
   const remaining = emailCooldownRemaining(normalizedEmail, cooldowns, now);
@@ -71,7 +81,7 @@ export function AccountScreen({
     setCooldowns(updated);
     setCode('');
     setError(null);
-    setEnteringCode(true);
+    setSignIn({ ...initialAccountSignInState, enteringCode: true });
     try {
       await runtime.store.set([{ key: COOLDOWNS_KEY, value: updated }]);
     } catch {
@@ -80,9 +90,49 @@ export function AccountScreen({
   }
 
   function changeEmail() {
-    setEnteringCode(false);
+    setSignIn(initialAccountSignInState);
     setCode('');
     setError(null);
+  }
+
+  async function submitCode() {
+    setError(null);
+    try {
+      const attempt = await runtime.verifyCode(normalizedEmail, code.trim());
+      setSignIn((current) => accountVerificationSucceeded(current, attempt.email));
+      onSignedIn?.();
+      void attempt
+        .sync()
+        .then(() => setSignIn((current) => accountSyncSucceeded(current)))
+        .catch((caught) => setSignIn((current) => accountSyncFailed(current, message(caught))));
+    } catch {
+      let existingAccount: string | null = null;
+      try {
+        const result = await runtime.client?.auth.getSession();
+        const user = result?.data.session?.user;
+        if (user && !user.is_anonymous) existingAccount = user.email ?? 'Signed in';
+      } catch {
+        // Keep the code entry visible when the current session cannot be checked.
+      }
+      setSignIn((current) =>
+        accountVerificationFailed(
+          current,
+          'That code could not be verified. Check it or request a fresh code.',
+          existingAccount,
+        ),
+      );
+      if (existingAccount) onSignedIn?.();
+    }
+  }
+
+  async function retryAccountSync() {
+    setSignIn((current) => ({ ...current, syncPending: true, syncError: null }));
+    try {
+      await runtime.retryAccountSync();
+      setSignIn((current) => accountSyncSucceeded(current));
+    } catch (caught) {
+      setSignIn((current) => accountSyncFailed(current, message(caught)));
+    }
   }
 
   return (
@@ -92,19 +142,32 @@ export function AccountScreen({
       keyboardDismissMode="on-drag"
     >
       <Card>
-        {signedIn ? (
-          <Button
-            title="Log out"
-            onPress={() =>
-              run(async () => {
-                await runtime.logOut();
-                setSignedIn(null);
-                setEmail('');
-                changeEmail();
-              })
-            }
-          />
-        ) : enteringCode ? (
+        {signIn.signedIn ? (
+          <View style={{ gap: 14 }}>
+            {signIn.syncPending ? (
+              <Text style={styles.body}>Finishing account sync…</Text>
+            ) : signIn.syncError ? (
+              <View style={{ gap: 10 }}>
+                <Text style={styles.body}>
+                  You’re signed in, but account sync needs another try.
+                </Text>
+                <ErrorText error={signIn.syncError} />
+                <Button title="Retry account sync" onPress={retryAccountSync} />
+              </View>
+            ) : null}
+            <Button
+              title="Log out"
+              onPress={() =>
+                run(async () => {
+                  await runtime.logOut();
+                  setSignIn(initialAccountSignInState);
+                  setEmail('');
+                  changeEmail();
+                })
+              }
+            />
+          </View>
+        ) : signIn.enteringCode ? (
           <View style={{ gap: 14 }}>
             <Text style={styles.heading}>Enter your sign-in code</Text>
             <Text style={styles.body}>We sent a code to {normalizedEmail}.</Text>
@@ -115,17 +178,7 @@ export function AccountScreen({
               keyboardType="number-pad"
               autoComplete="one-time-code"
             />
-            <Button
-              title="Log in"
-              disabled={code.trim().length < 6}
-              onPress={() =>
-                run(async () => {
-                  await runtime.verifyCode(normalizedEmail, code.trim());
-                  setSignedIn(normalizedEmail);
-                  onSignedIn?.();
-                })
-              }
-            />
+            <Button title="Log in" disabled={code.trim().length < 6} onPress={submitCode} />
             <Button
               title={remaining > 0 ? `Resend code in ${remaining}s` : 'Resend code'}
               secondary
@@ -156,7 +209,7 @@ export function AccountScreen({
             />
           </View>
         )}
-        <ErrorText error={error} />
+        <ErrorText error={error ?? signIn.authError} />
       </Card>
       <Text style={styles.muted}>
         An account is required to host a shared game. Local games and joining as a guest do not

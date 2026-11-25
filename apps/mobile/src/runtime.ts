@@ -8,6 +8,7 @@ import {
   type Preset,
 } from '@tallywise/client';
 import type { Game } from '@tallywise/domain';
+import { verifyThenSync } from './sign-in-flow';
 
 const secureStorage = {
   getItem: (key: string) => SecureStore.getItemAsync(key),
@@ -182,9 +183,13 @@ export async function openRuntime() {
   }
   async function verifyCode(email: string, token: string) {
     if (!client) throw new Error('Configure Supabase to sign in.');
-    const result = await client.auth.verifyOtp({ email, token, type: 'email' });
-    if (result.error) throw result.error;
-    await finishAccountMerge();
+    return verifyThenSync(async () => {
+      const result = await client.auth.verifyOtp({ email, token, type: 'email' });
+      if (result.error) throw result.error;
+      if (!result.data.user || result.data.user.is_anonymous)
+        throw new Error('The sign-in code did not create an account session.');
+      return { email: result.data.user.email ?? email };
+    }, finishAccountMerge);
   }
   async function logOut() {
     if (!client) throw new Error('Configure Supabase to sign out.');
@@ -209,6 +214,7 @@ export async function openRuntime() {
     verifyCode,
     logOut,
     finishAccountMerge,
+    retryAccountSync: finishAccountMerge,
   };
 }
 export type Runtime = Awaited<ReturnType<typeof openRuntime>>;
