@@ -219,7 +219,8 @@ export function GameScreen({
   }
   async function dispatch(command: Command) {
     await runtime.sessions.dispatch(gameId, command, { offline: !online });
-    if ((game.shared || record!.cloud) && online) setPlan(await runtime.sessions.sync(gameId));
+    const shouldSync = Boolean((game.shared || record!.cloud) && online);
+    if (shouldSync) setPlan(await runtime.sessions.sync(gameId));
   }
   async function advance() {
     const missing = missingRoundScores(game);

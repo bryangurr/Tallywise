@@ -329,18 +329,64 @@ export class GameSessions {
   sync(gameId: string) {
     return this.serial(async () => {
       ensure(this.transport, 'unconfigured', 'Configure Supabase to sync games.');
-      const record = await this.resume(gameId);
+      let record = await this.resume(gameId);
       if (!record.game.shared && !record.cloud) return null;
+      if (record.game.hostId === this.actor.identityId) {
+        const patch = missingQueuedSettings(record);
+        if (Object.keys(patch).length) {
+          const operation = operationSchema.parse({
+            id: crypto.randomUUID(),
+            at: new Date().toISOString(),
+            command: { type: 'settings', patch },
+            offline: true,
+          });
+          record = { ...record, queue: [...record.queue, operation] };
+          await this.save(record);
+        }
+      }
+      const hasQueuedSettings = record.queue.some(
+        (operation) => operation.command.type === 'settings',
+      );
       try {
         if (record.game.hostId !== this.actor.identityId || !record.queue.length) {
           const game = await this.transport.fetch(gameId);
           await this.save({ ...record, game, base: game, syncError: null });
           return null;
         }
-        const result = await this.transport.sync(record, {
+        let result = await this.transport.sync(record, {
           ...this.actor,
           epoch: record.game.editor.epoch,
         });
+        if (!result.plan && hasQueuedSettings) {
+          if (Object.keys(settingsDifference(record.game.settings, result.game.settings)).length) {
+            if (!hasSettingsSnapshot(record.queue, record.game.settings)) {
+              const patch = settingsSnapshot(record.game.settings);
+              const operation = operationSchema.parse({
+                id: crypto.randomUUID(),
+                at: new Date().toISOString(),
+                command: { type: 'settings', patch },
+                offline: true,
+              });
+              record = { ...record, queue: [...record.queue, operation] };
+              await this.save(record);
+              result = await this.transport.sync(record, {
+                ...this.actor,
+                epoch: record.game.editor.epoch,
+              });
+            }
+          }
+        }
+        if (
+          !result.plan &&
+          hasQueuedSettings &&
+          Object.keys(settingsDifference(record.game.settings, result.game.settings)).length
+        ) {
+          await this.save({
+            ...record,
+            syncError: 'Table Rules are saved on this device and are still waiting to sync.',
+          });
+          return null;
+        }
         if (result.plan) {
           await this.save({ ...record, game: { ...record.game, reconciling: true } });
           return result.plan;
@@ -421,11 +467,51 @@ export class GameSessions {
   }
   backup(gameId: string) {
     return this.serial(async () => {
-      ensure(this.transport, 'unconfigured', 'Configure Supabase to back up games.');
+      const transport = this.transport;
+      ensure(transport, 'unconfigured', 'Configure Supabase to back up games.');
       const record = await this.resume(gameId);
       if (record.cloud) return;
-      const game = await this.transport.publish(record, this.actor, false);
-      await this.save({ ...record, game, base: game, queue: [], cloud: true });
+      const actor = { ...this.actor, epoch: record.game.editor.epoch };
+      const markBackedUp = async (game: Game) => {
+        await this.save({
+          ...record,
+          game,
+          base: game,
+          queue: [],
+          cloud: true,
+          syncError: null,
+        });
+      };
+      const applyQueuedChanges = async () => {
+        const result = await transport.sync(record, actor);
+        if (result.plan) {
+          await this.save({
+            ...record,
+            game: { ...record.game, reconciling: true },
+            cloud: true,
+          });
+          return;
+        }
+        await markBackedUp(result.game);
+      };
+      const publishNewGame = async () => {
+        const game = await transport.publish(record, actor, false);
+        // Publishing an existing game is idempotent on the server. It may return
+        // the old snapshot without applying this device's queued operations.
+        if (record.queue.some((operation) => !game.appliedOperationIds.includes(operation.id))) {
+          await applyQueuedChanges();
+          return;
+        }
+        await markBackedUp(game);
+      };
+
+      try {
+        if (record.queue.length) await applyQueuedChanges();
+        else await markBackedUp(await transport.fetch(gameId));
+      } catch (error) {
+        if (!(error instanceof GameError && error.code === 'not_found')) throw error;
+        await publishNewGame();
+      }
     });
   }
   async presets() {
@@ -648,6 +734,50 @@ function remapOperationIdentity(
   return operation.command.type === 'assign_member' && operation.command.identityId === previous
     ? { ...operation, command: { ...operation.command, identityId } }
     : operation;
+}
+
+function missingQueuedSettings(record: SavedGame): Partial<Game['settings']> {
+  const queued = record.queue.reduce(
+    (settings, operation) =>
+      operation.command.type === 'settings'
+        ? { ...settings, ...operation.command.patch }
+        : settings,
+    { ...record.base.settings },
+  );
+  return settingsDifference(record.game.settings, queued);
+}
+
+function settingsDifference(
+  desired: Game['settings'],
+  actual: Game['settings'],
+): Partial<Omit<Game['settings'], 'gameType' | 'rounds'>> {
+  const desiredPatch = settingsSnapshot(desired);
+  return Object.fromEntries(
+    Object.entries(desiredPatch).filter(
+      ([key, value]) => actual[key as keyof Game['settings']] !== value,
+    ),
+  ) as Partial<Omit<Game['settings'], 'gameType' | 'rounds'>>;
+}
+
+function hasSettingsSnapshot(queue: Operation[], settings: Game['settings']) {
+  const snapshot = settingsSnapshot(settings);
+  const keys = Object.keys(snapshot) as (keyof typeof snapshot)[];
+  return queue.some(
+    (operation) =>
+      operation.command.type === 'settings' &&
+      Object.keys(operation.command.patch).length === keys.length &&
+      keys.every(
+        (key) =>
+          operation.command.type === 'settings' && operation.command.patch[key] === snapshot[key],
+      ),
+  );
+}
+
+function settingsSnapshot(
+  settings: Game['settings'],
+): Omit<Game['settings'], 'gameType' | 'rounds'> {
+  const { gameType: _gameType, rounds: _rounds, ...patch } = settings;
+  return patch;
 }
 
 function reusableRules(setup: Setup): Setup {

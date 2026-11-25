@@ -14,8 +14,18 @@ export interface Store {
   set(entries: { key: string; value: unknown }[]): Promise<void>;
   remove(key: string): Promise<void>;
 }
+
 export class SqliteStore implements Store {
+  private writes: Promise<void> = Promise.resolve();
+
   constructor(private database: SqlDatabase) {}
+
+  private serializeWrite(task: () => Promise<void>) {
+    const next = this.writes.then(task, task);
+    this.writes = next.catch(() => {});
+    return next;
+  }
+
   async initialize() {
     await this.database.execAsync(
       'PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS tallywise_records (key TEXT PRIMARY KEY, value TEXT NOT NULL);',
@@ -36,18 +46,22 @@ export class SqliteStore implements Store {
     return rows.map((row) => JSON.parse(row.value) as T);
   }
   async set(entries: { key: string; value: unknown }[]) {
-    await this.database.withExclusiveTransactionAsync(async (transaction) => {
-      for (const entry of entries)
-        await transaction.runAsync(
-          'INSERT INTO tallywise_records (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-          entry.key,
-          JSON.stringify(entry.value),
-        );
-    });
+    await this.serializeWrite(() =>
+      this.database.withExclusiveTransactionAsync(async (transaction) => {
+        for (const entry of entries)
+          await transaction.runAsync(
+            'INSERT INTO tallywise_records (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+            entry.key,
+            JSON.stringify(entry.value),
+          );
+      }),
+    );
   }
   async remove(key: string) {
-    await this.database.withExclusiveTransactionAsync(async (transaction) => {
-      await transaction.runAsync('DELETE FROM tallywise_records WHERE key = ?', key);
-    });
+    await this.serializeWrite(() =>
+      this.database.withExclusiveTransactionAsync(async (transaction) => {
+        await transaction.runAsync('DELETE FROM tallywise_records WHERE key = ?', key);
+      }),
+    );
   }
 }

@@ -1,7 +1,13 @@
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it, vi } from 'vitest';
 import { GameSessions, SqliteStore, type SqlDatabase, type Transport } from '../src/index.ts';
-import { applyOperation, createGame, GameError, leaderboard } from '@tallywise/domain';
+import {
+  applyOperation,
+  createGame,
+  GameError,
+  leaderboard,
+  type Operation,
+} from '@tallywise/domain';
 
 function database(): SqlDatabase {
   const db = new DatabaseSync(':memory:');
@@ -29,6 +35,43 @@ function database(): SqlDatabase {
   };
   return bridge;
 }
+
+it('serializes overlapping SQLite store writes', async () => {
+  let transactionActive = false;
+  let overlap = false;
+  const db: SqlDatabase = {
+    execAsync: async () => {},
+    getFirstAsync: async () => null,
+    getAllAsync: async () => [],
+    runAsync: async () => {},
+    withExclusiveTransactionAsync: async (task) => {
+      if (transactionActive) {
+        overlap = true;
+        throw new Error('Error code 5: database is locked');
+      }
+      transactionActive = true;
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await task({
+          execAsync: async () => {},
+          getFirstAsync: async () => null,
+          getAllAsync: async () => [],
+          runAsync: async () => {},
+        });
+      } finally {
+        transactionActive = false;
+      }
+    },
+  };
+  const store = new SqliteStore(db);
+
+  await Promise.all([
+    store.set([{ key: 'first', value: true }]),
+    store.set([{ key: 'second', value: true }]),
+  ]);
+
+  expect(overlap).toBe(false);
+});
 
 it('resumes scores and a durable outbox after restart without replaying an operation twice', async () => {
   const store = new SqliteStore(database());
@@ -640,4 +683,201 @@ it('saves only reusable rules and leaves the source game setup and history untou
     name: 'Uno night',
     players: [{ name: 'Ada' }, { name: 'Lin' }],
   });
+});
+
+it('syncs queued Table rules before marking an existing remote backup current', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  let remote: ReturnType<typeof createGame> | null = null;
+  const transport: Transport = {
+    publish: async (record) => {
+      if (remote) return structuredClone(remote);
+      remote = structuredClone(record.game);
+      return structuredClone(remote);
+    },
+    fetch: async (gameId) => {
+      if (!remote || remote.id !== gameId) throw new GameError('not_found', 'Game not found.');
+      return structuredClone(remote);
+    },
+    mutate: async (_gameId, operation, syncActor) => {
+      if (!remote) throw new GameError('not_found', 'Game not found.');
+      remote = applyOperation(remote, syncActor, operation);
+      return structuredClone(remote);
+    },
+    sync: async (record, syncActor) => {
+      if (!remote) throw new GameError('not_found', 'Game not found.');
+      for (const operation of record.queue)
+        if (!remote.appliedOperationIds.includes(operation.id))
+          remote = applyOperation(remote, syncActor, operation);
+      return { game: structuredClone(remote), plan: null };
+    },
+    resolve: async () => {
+      if (!remote) throw new GameError('not_found', 'Game not found.');
+      return structuredClone(remote);
+    },
+    join: async () => ({ game: null, gameId: 'unused' }),
+    delete: async () => {},
+  };
+  const sessions = new GameSessions(store, actor, transport);
+  const game = await sessions.create({ players: ['Ada'] });
+  remote = structuredClone(game);
+
+  await sessions.dispatch(game.id, {
+    type: 'settings',
+    patch: { scoringMode: 'direct', joinPolicy: 'closed' },
+  });
+  await sessions.dispatch(game.id, {
+    type: 'settings',
+    patch: { allowSelfNaming: true },
+  });
+  await sessions.dispatch(game.id, {
+    type: 'settings',
+    patch: { allowOlderEdits: true },
+  });
+
+  await sessions.backup(game.id);
+
+  const saved = await sessions.resume(game.id);
+  expect(saved.game.settings).toMatchObject({
+    scoringMode: 'direct',
+    joinPolicy: 'closed',
+    allowSelfNaming: true,
+    allowOlderEdits: true,
+  });
+  expect(saved.queue).toHaveLength(0);
+  expect(saved.cloud).toBe(true);
+  expect(remote?.settings).toMatchObject(saved.game.settings);
+});
+
+it('keeps existing local Table rules when a cloud sync base lacks their operations', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const base = createGame(
+    { players: ['Ada'], settings: { scoringMode: 'host_only' } },
+    actor,
+    'existing-cloud-game',
+  );
+  const game = structuredClone(base);
+  game.settings = {
+    ...game.settings,
+    scoringMode: 'direct',
+    joinPolicy: 'open',
+    allowSelfNaming: true,
+    allowOlderEdits: true,
+  };
+  const operation: Operation = {
+    id: 'latest-table-rule',
+    at: new Date().toISOString(),
+    command: { type: 'settings', patch: { joinPolicy: 'open' } },
+    offline: false,
+  };
+  await store.set([
+    {
+      key: 'game:' + game.id,
+      value: {
+        game,
+        base,
+        setup: { name: game.name },
+        queue: [operation],
+        cloud: true,
+        ownerId: actor.identityId,
+        syncError: null,
+      },
+    },
+  ]);
+  const transport: Transport = {
+    publish: async (record) => record.game,
+    fetch: async () => base,
+    delete: async () => {},
+    mutate: async () => base,
+    sync: async (record, syncActor) => {
+      let synced = structuredClone(record.base);
+      for (const queued of record.queue) synced = applyOperation(synced, syncActor, queued);
+      return { game: synced, plan: null };
+    },
+    resolve: async () => base,
+    join: async () => ({ game: null, gameId: game.id }),
+  };
+  const sessions = new GameSessions(store, actor, transport);
+
+  await sessions.sync(game.id);
+
+  expect((await sessions.resume(game.id)).game.settings).toMatchObject({
+    scoringMode: 'direct',
+    joinPolicy: 'open',
+    allowSelfNaming: true,
+    allowOlderEdits: true,
+  });
+});
+
+it('reasserts local Table rules when sync reports an already-applied operation', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const base = createGame(
+    { players: ['Ada'], settings: { scoringMode: 'host_only' } },
+    actor,
+    'retried-cloud-sync',
+  );
+  base.settings.joinPolicy = 'approval_required';
+  const operation: Operation = {
+    id: 'already-applied-setting',
+    at: new Date().toISOString(),
+    command: { type: 'settings', patch: { scoringMode: 'direct' } },
+    offline: false,
+  };
+  const local = applyOperation(base, actor, operation);
+  const firstResponse = structuredClone(local);
+  firstResponse.settings.scoringMode = 'host_only';
+  const finalResponse = structuredClone(local);
+  finalResponse.settings.joinPolicy = 'open';
+  let syncCalls = 0;
+  const transport: Transport = {
+    publish: async (record) => record.game,
+    fetch: async () => finalResponse,
+    delete: async () => {},
+    mutate: async () => finalResponse,
+    sync: async () => {
+      syncCalls += 1;
+      return {
+        game: structuredClone(syncCalls === 1 ? firstResponse : finalResponse),
+        plan: null,
+      };
+    },
+    resolve: async () => finalResponse,
+    join: async () => ({ game: null, gameId: local.id }),
+  };
+  await store.set([
+    {
+      key: 'game:' + local.id,
+      value: {
+        game: local,
+        base,
+        setup: { name: local.name },
+        queue: [operation],
+        cloud: true,
+        ownerId: actor.identityId,
+        syncError: null,
+      },
+    },
+  ]);
+  const sessions = new GameSessions(store, actor, transport);
+
+  await sessions.sync(local.id);
+
+  expect(syncCalls).toBe(2);
+  const saved = await sessions.resume(local.id);
+  expect(saved.game.settings).toMatchObject({
+    scoringMode: 'direct',
+    joinPolicy: 'approval_required',
+  });
+  expect(saved.queue).toHaveLength(2);
+  const { gameType: _gameType, rounds: _rounds, ...settingsPatch } = local.settings;
+  expect(saved.queue.at(-1)?.command).toMatchObject({
+    type: 'settings',
+    patch: settingsPatch,
+  });
+  expect(saved.syncError).toContain('waiting to sync');
 });
