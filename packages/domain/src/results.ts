@@ -37,6 +37,7 @@ export function leaderboard(game: Game, provisional = false): LeaderboardRow[] {
       return {
         subjectId: subject.id,
         name: subject.name,
+        color: subject.color ?? null,
         totals,
         total: totals[game.settings.primaryTrackerId] ?? 0,
         eligible:

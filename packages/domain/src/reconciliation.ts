@@ -115,6 +115,15 @@ export function resolveReconciliation(
       // Online self-renames and explicit departures survive a host reconnect.
       if (before && host.name === before.name) result.name = player.name;
       if (before && host.status === before.status) result.status = player.status;
+      if (before && host.color === before.color) result.color = player.color;
+    }
+  for (const team of server.teams)
+    if (!merged.teams.some((item) => item.id === team.id)) merged.teams.push(structuredClone(team));
+    else {
+      const before = base.teams.find((item) => item.id === team.id);
+      const host = local.teams.find((item) => item.id === team.id)!;
+      const result = merged.teams.find((item) => item.id === team.id)!;
+      if (before && host.color === before.color) result.color = team.color;
     }
   for (const member of server.members)
     if (!merged.members.some((item) => item.identityId === member.identityId))

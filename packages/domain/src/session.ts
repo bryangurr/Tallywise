@@ -141,7 +141,7 @@ export function applyOperation(input: Game, actor: Actor, raw: unknown): Game {
       'editor_changed',
       'Another device is editing this game. Unsynced changes need review.',
     );
-  const publicCommands = ['join', 'score', 'player'];
+  const publicCommands = ['join', 'score', 'player', 'team'];
   ensure(host || publicCommands.includes(command.type), 'forbidden', 'Only the host can do that.');
   const allowedAfterEnd = ['reopen', 'takeover', 'rotate_invitation'];
   ensure(
@@ -295,6 +295,26 @@ export function applyOperation(input: Game, actor: Actor, raw: unknown): Game {
     case 'add_player':
       addPlayer(game, command.name, operation.id, command.teamId);
       break;
+    case 'remove_player': {
+      ensure(host, 'forbidden', 'Only the host can remove a player.');
+      ensure(
+        game.lifecycle === 'active',
+        'game_finished',
+        'Players can only be removed from an ongoing game.',
+      );
+      const player = findPlayer(game, command.playerId);
+      game.players = game.players.filter((item) => item.id !== player.id);
+      game.scores = game.scores.filter((score) => score.subjectId !== player.id);
+      for (const round of game.rounds)
+        round.subjects = round.subjects.filter((subjectId) => subjectId !== player.id);
+      for (const team of game.teams) if (team.submitterId === player.id) team.submitterId = null;
+      for (const member of game.members)
+        if (member.playerId === player.id) {
+          member.playerId = null;
+          if (member.role !== 'host') member.role = 'spectator';
+        }
+      break;
+    }
     case 'add_team': {
       ensure(
         game.settings.gameType === 'team',
@@ -333,7 +353,35 @@ export function applyOperation(input: Game, actor: Actor, raw: unknown): Game {
     case 'team': {
       const team = game.teams.find((item) => item.id === command.teamId);
       ensure(team, 'invalid_team', 'Choose an existing team.');
-      team.eligible = command.eligible;
+      if (!host) {
+        ensure(
+          command.name !== undefined || command.color !== undefined,
+          'forbidden',
+          'Only the host can change team settings.',
+        );
+        ensure(
+          command.eligible === undefined,
+          'forbidden',
+          'Only the host can change team settings.',
+        );
+        if (command.name !== undefined || command.color !== undefined) {
+          ensure(
+            game.members.some((member) => {
+              if (member.identityId !== actor.identityId || !member.playerId) return false;
+              return game.players.some(
+                (player) => player.id === member.playerId && player.teamId === team.id,
+              );
+            }),
+            'forbidden',
+            command.name !== undefined
+              ? 'You can only rename a team you belong to.'
+              : 'You can only change the color of a team you belong to.',
+          );
+        }
+      }
+      if (command.name) team.name = command.name;
+      if (command.color !== undefined) team.color = command.color;
+      if (command.eligible !== undefined) team.eligible = command.eligible;
       break;
     }
     case 'team_submitter': {
@@ -358,7 +406,7 @@ export function applyOperation(input: Game, actor: Actor, raw: unknown): Game {
           'You can only manage your own player.',
         );
         ensure(
-          !command.name || game.settings.allowSelfNaming,
+          command.name === undefined || game.settings.allowSelfNaming,
           'forbidden',
           'Ask the host to change your name.',
         );
@@ -370,6 +418,7 @@ export function applyOperation(input: Game, actor: Actor, raw: unknown): Game {
         );
       }
       if (command.name) player.name = command.name;
+      if (command.color !== undefined) player.color = command.color;
       if (command.status) player.status = command.status;
       if (command.eligible !== undefined) player.eligible = command.eligible;
       break;
@@ -698,15 +747,14 @@ function joinGame(
   );
   if (canRead(game, actor.identityId)) return;
   const claim =
-    command.role === 'player'
-      ? command.claimPlayerId
-        ? findPlayer(game, command.claimPlayerId)
-        : game.players.find(
-            (player) => player.name.toLocaleLowerCase() === command.name.toLocaleLowerCase(),
-          )
+    command.role === 'player' && command.claimPlayerId
+      ? findPlayer(game, command.claimPlayerId)
       : undefined;
+  const alreadyClaimed = Boolean(
+    claim && game.members.some((member) => member.playerId === claim.id),
+  );
   ensure(
-    game.settings.joinPolicy !== 'closed' || claim,
+    game.settings.joinPolicy !== 'closed',
     'joining_closed',
     'This game is closed to new entrants.',
   );
@@ -717,7 +765,7 @@ function joinGame(
     'pending_join',
     'Your request is awaiting host approval.',
   );
-  if (game.settings.joinPolicy === 'approval_required' || claim)
+  if (game.settings.joinPolicy === 'approval_required' || alreadyClaimed)
     game.requests.push({
       id: operation.id,
       identityId: actor.identityId,
@@ -726,7 +774,7 @@ function joinGame(
       claimPlayerId: claim?.id ?? null,
       status: 'pending',
     });
-  else admit(game, actor.identityId, command.name, command.role, null, operation.id);
+  else admit(game, actor.identityId, command.name, command.role, claim?.id ?? null, operation.id);
 }
 function admit(
   game: Game,

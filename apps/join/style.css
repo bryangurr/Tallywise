@@ -27,6 +27,7 @@ header {
 main {
   width: min(100% - 32px, 620px);
   margin: 42px auto;
+  scroll-padding-block: 24px;
 }
 .card {
   background: #fffefa;
@@ -120,6 +121,7 @@ select {
   color: #203c35;
   background: white;
   font: inherit;
+  scroll-margin-block: 24px;
 }
 .error {
   color: #a03932;
@@ -176,6 +178,47 @@ select {
 .history small {
   grid-column: 1 / -1;
   color: #6d7a72;
+}
+.history-grid {
+  overflow-x: auto;
+  min-width: 0;
+}
+.history-row {
+  display: grid;
+  grid-template-columns: repeat(var(--history-columns), minmax(110px, 1fr));
+  min-width: max-content;
+}
+.history-row > * {
+  padding: 10px;
+  border-bottom: 1px solid var(--line, #e6e1d8);
+}
+.history-row small {
+  display: block;
+  color: #6f756f;
+}
+.quick-adjustments {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.quick-adjustments button {
+  min-width: 42px;
+  padding: 8px 10px;
+}
+.quick-adjustments .negative {
+  color: #b33b32;
+}
+.sign-control {
+  width: 156px;
+  min-height: 42px;
+  margin-top: 8px;
+  border-radius: 10px;
+  background: #dde9df;
+}
+.sign-control.negative {
+  color: #fff;
+  background: #b33b32;
 }
 .pending {
   color: #915d20;

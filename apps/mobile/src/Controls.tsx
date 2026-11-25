@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Modal, Pressable, SafeAreaView, ScrollView, Text, View } from 'react-native';
+import { SymbolView } from 'expo-symbols';
 import {
   previewSettings,
   subjects,
@@ -8,7 +9,21 @@ import {
   type Player,
   type Settings,
 } from '@tallywise/domain';
-import { Button, Card, Choices, Field, integerInput, styles, Toggle } from './ui';
+import {
+  Button,
+  Card,
+  Choices,
+  colors,
+  Field,
+  integerInput,
+  KeyboardAvoidingSurface,
+  message,
+  SheetHandle,
+  SheetHeader,
+  styles,
+  Toggle,
+} from './ui';
+import { scoreCardBackground } from './score-card-colors';
 
 type Dispatch = (command: Command) => Promise<unknown>;
 export function Controls({
@@ -108,15 +123,17 @@ export function Controls({
               <Text style={styles.muted}>
                 Preview the effect before changing the result rules. Your preset stays as it was.
               </Text>
-              <Choices
-                label="Primary tracker"
-                value={primary}
-                onChange={setPrimary}
-                options={game.trackers.map((tracker) => ({
-                  value: tracker.id,
-                  label: tracker.name,
-                }))}
-              />
+              {game.trackers.length > 1 && (
+                <Choices
+                  label="Primary tracker"
+                  value={primary}
+                  onChange={setPrimary}
+                  options={game.trackers.map((tracker) => ({
+                    value: tracker.id,
+                    label: tracker.name,
+                  }))}
+                />
+              )}
               <Choices
                 label="Win rule"
                 value={winRule}
@@ -227,12 +244,17 @@ export function Controls({
                 <Choices
                   key={team.id}
                   label={team.name}
+                  labelTint={scoreCardBackground(team.color)}
                   value={team.submitterId ?? ''}
                   options={[
                     { value: '', label: 'Host only' },
                     ...game.players
                       .filter((player) => player.teamId === team.id && player.status === 'active')
-                      .map((player) => ({ value: player.id, label: player.name })),
+                      .map((player) => ({
+                        value: player.id,
+                        label: player.name,
+                        tint: scoreCardBackground(player.color),
+                      })),
                   ]}
                   onChange={(playerId) => {
                     void dispatch({
@@ -249,6 +271,7 @@ export function Controls({
                   <Toggle
                     key={team.id}
                     label={`Allow late-entry result eligibility: ${team.name}`}
+                    labelTint={scoreCardBackground(team.color)}
                     value={team.eligible}
                     onChange={(eligible) => {
                       void dispatch({ type: 'team', teamId: team.id, eligible });
@@ -318,6 +341,7 @@ export function Controls({
                       options={game.players.map((player) => ({
                         value: player.id,
                         label: player.name,
+                        tint: scoreCardBackground(player.color),
                       }))}
                       onChange={(playerId) => {
                         void dispatch({
@@ -348,32 +372,83 @@ function PlayerControls({
   dispatch: Dispatch;
 }) {
   const [name, setName] = useState(player.name);
+  const [open, setOpen] = useState(false);
+  const savedName = useRef(player.name);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveQueue = useRef<Promise<void>>(Promise.resolve());
+  const saveName = (value: string) => {
+    const next = value.trim();
+    if (!next || next === savedName.current) return saveQueue.current;
+    savedName.current = next;
+    saveQueue.current = saveQueue.current
+      .catch(() => {})
+      .then(async () => {
+        await dispatch({ type: 'player', playerId: player.id, name: next });
+      })
+      .catch((error) => {
+        if (savedName.current === next) savedName.current = player.name;
+        throw error;
+      });
+    return saveQueue.current;
+  };
+  const close = async () => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    try {
+      await saveName(name);
+      setOpen(false);
+    } catch (error) {
+      Alert.alert('Could not save name', message(error));
+    }
+  };
+  const confirmDelete = () =>
+    Alert.alert(
+      'Delete player?',
+      `${name.trim() || player.name}'s scores will be permanently deleted from this game. This cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            void saveName(name)
+              .then(() => dispatch({ type: 'remove_player', playerId: player.id }))
+              .then(() => setOpen(false))
+              .catch((error) => Alert.alert('Could not delete player', message(error)));
+          },
+        },
+      ],
+    );
+  useEffect(() => {
+    if (!open || name.trim() === savedName.current || !name.trim()) return;
+    saveTimer.current = setTimeout(() => {
+      void saveName(name).catch((error) => Alert.alert('Could not save name', message(error)));
+    }, 350);
+    return () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+    };
+  }, [name, open, player.name]);
   return (
-    <View style={{ gap: 12, paddingBottom: 18, borderBottomWidth: 1, borderColor: '#DDDCD1' }}>
+    <Card style={{ gap: 12, padding: 14, backgroundColor: scoreCardBackground(player.color) }}>
       <View style={styles.between}>
-        <Field label="Player name" value={name} onChangeText={setName} />
-        <Button
-          title="Rename"
-          small
-          secondary
-          onPress={() => dispatch({ type: 'player', playerId: player.id, name })}
-        />
+        <Text style={styles.body}>{player.name}</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Edit ${player.name}`}
+          onPress={() => {
+            setName(player.name);
+            savedName.current = player.name;
+            setOpen(true);
+          }}
+          hitSlop={10}
+        >
+          <SymbolView name={{ ios: 'pencil', android: 'edit' }} size={22} tintColor={colors.ink} />
+        </Pressable>
       </View>
-      <Choices
-        label="Participation"
-        value={player.status}
-        options={[
-          { value: 'active', label: 'Active' },
-          { value: 'view_only', label: 'View only' },
-          { value: 'departed', label: 'Departed' },
-        ]}
-        onChange={(status) => {
-          void dispatch({ type: 'player', playerId: player.id, status });
-        }}
-      />
+      <Text style={styles.muted}>{player.status.replace('_', ' ')}</Text>
       {player.joinedRound > 1 && (
         <Toggle
           label="Allow late-entry result eligibility"
+          labelTint={scoreCardBackground(player.color)}
           value={player.eligible}
           onChange={(eligible) => {
             void dispatch({ type: 'player', playerId: player.id, eligible });
@@ -386,7 +461,11 @@ function PlayerControls({
           value={player.teamId ?? ''}
           options={[
             { value: '', label: 'Unassigned' },
-            ...game.teams.map((team) => ({ value: team.id, label: team.name })),
+            ...game.teams.map((team) => ({
+              value: team.id,
+              label: team.name,
+              tint: scoreCardBackground(team.color),
+            })),
           ]}
           onChange={(teamId) => {
             void dispatch({ type: 'assign_team', playerId: player.id, teamId: teamId || null });
@@ -405,6 +484,56 @@ function PlayerControls({
           }
         />
       )}
-    </View>
+      <Modal
+        visible={open}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        allowSwipeDismissal
+        onRequestClose={() => void close()}
+      >
+        <KeyboardAvoidingSurface>
+          <SafeAreaView style={styles.page}>
+            <SheetHandle onDismiss={() => void close()} />
+            <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+              <SheetHeader
+                title="Edit player"
+                onClose={() => void close()}
+                onDone={() => void close()}
+                right={
+                  <View style={styles.row}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Delete ${name || player.name}`}
+                      hitSlop={10}
+                      onPress={confirmDelete}
+                    >
+                      <SymbolView
+                        name={{ ios: 'trash', android: 'delete' }}
+                        size={22}
+                        tintColor={colors.red}
+                      />
+                    </Pressable>
+                  </View>
+                }
+              />
+              <View style={styles.content}>
+                <Field label="Player name" value={name} onChangeText={setName} maxLength={80} />
+                <Choices
+                  label="Participation"
+                  value={player.status === 'view_only' ? 'view_only' : 'active'}
+                  options={[
+                    { value: 'active', label: 'Active' },
+                    { value: 'view_only', label: 'View-only' },
+                  ]}
+                  onChange={(status) => {
+                    void dispatch({ type: 'player', playerId: player.id, status });
+                  }}
+                />
+              </View>
+            </ScrollView>
+          </SafeAreaView>
+        </KeyboardAvoidingSurface>
+      </Modal>
+    </Card>
   );
 }

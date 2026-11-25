@@ -50,4 +50,16 @@ export class SupabaseGameRepository implements GameRepository {
     if (error) throw error;
     return data?.plan ?? null;
   }
+  async delete(id: string, hostId: string, expectedRevision: number) {
+    const { data, error } = await this.database
+      .from('games')
+      .delete()
+      .eq('id', id)
+      .eq('host_id', hostId)
+      .eq('revision', expectedRevision)
+      .eq('state->>lifecycle', 'active')
+      .select('id');
+    if (error) throw error;
+    return data.length > 0;
+  }
 }

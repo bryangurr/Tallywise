@@ -26,6 +26,8 @@ enable_anonymous_sign_ins = true
 enable_signup = true
 double_confirm_changes = true
 enable_confirmations = true
+# Minimum interval between OTP emails to the same address (Supabase Auth).
+max_frequency = "60s"
 
 [functions.game-api]
 verify_jwt = false

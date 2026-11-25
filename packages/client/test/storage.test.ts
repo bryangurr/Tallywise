@@ -1,7 +1,13 @@
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it, vi } from 'vitest';
-import { GameSessions, SqliteStore, type SqlDatabase } from '../src/index.ts';
-import { applyOperation, createGame, leaderboard } from '@tallywise/domain';
+import { GameSessions, SqliteStore, type SqlDatabase, type Transport } from '../src/index.ts';
+import {
+  applyOperation,
+  createGame,
+  GameError,
+  leaderboard,
+  type Operation,
+} from '@tallywise/domain';
 
 function database(): SqlDatabase {
   const db = new DatabaseSync(':memory:');
@@ -29,6 +35,43 @@ function database(): SqlDatabase {
   };
   return bridge;
 }
+
+it('serializes overlapping SQLite store writes', async () => {
+  let transactionActive = false;
+  let overlap = false;
+  const db: SqlDatabase = {
+    execAsync: async () => {},
+    getFirstAsync: async () => null,
+    getAllAsync: async () => [],
+    runAsync: async () => {},
+    withExclusiveTransactionAsync: async (task) => {
+      if (transactionActive) {
+        overlap = true;
+        throw new Error('Error code 5: database is locked');
+      }
+      transactionActive = true;
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await task({
+          execAsync: async () => {},
+          getFirstAsync: async () => null,
+          getAllAsync: async () => [],
+          runAsync: async () => {},
+        });
+      } finally {
+        transactionActive = false;
+      }
+    },
+  };
+  const store = new SqliteStore(db);
+
+  await Promise.all([
+    store.set([{ key: 'first', value: true }]),
+    store.set([{ key: 'second', value: true }]),
+  ]);
+
+  expect(overlap).toBe(false);
+});
 
 it('resumes scores and a durable outbox after restart without replaying an operation twice', async () => {
   const store = new SqliteStore(database());
@@ -61,6 +104,74 @@ it('resumes scores and a durable outbox after restart without replaying an opera
   );
   expect(leaderboard((await sessions.resume(game.id)).game)[0]?.total).toBe(9);
   expect((await sessions.resume(game.id)).queue).toHaveLength(1);
+});
+
+it('persists an offline score-card color change and syncs it after restart', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  let remoteGame = createGame({ players: ['Ada'] }, actor, 'color-sync');
+  const transport: Transport = {
+    publish: async (record) => {
+      remoteGame = { ...record.game, shared: true };
+      return remoteGame;
+    },
+    fetch: async () => remoteGame,
+    delete: async () => {},
+    mutate: async (_gameId, _operation, _actor) => remoteGame,
+    sync: async (record, syncActor) => {
+      for (const operation of record.queue)
+        remoteGame = applyOperation(remoteGame, syncActor, operation);
+      return { game: remoteGame, plan: null };
+    },
+    resolve: async () => remoteGame,
+    join: async () => ({ game: null, gameId: remoteGame.id }),
+  };
+  let sessions = new GameSessions(store, actor, transport);
+  const game = await sessions.create({ players: ['Ada'] });
+  await sessions.publish(game.id);
+  await sessions.dispatch(
+    game.id,
+    { type: 'player', playerId: game.players[0]!.id, color: 'coral' },
+    { offline: true },
+  );
+  sessions = new GameSessions(store, actor, transport);
+  expect((await sessions.resume(game.id)).game.players[0]?.color).toBe('coral');
+  expect((await sessions.resume(game.id)).queue).toHaveLength(1);
+
+  await sessions.sync(game.id);
+
+  expect(remoteGame.players[0]?.color).toBe('coral');
+  expect((await sessions.resume(game.id)).queue).toHaveLength(0);
+});
+
+it('preserves independent Table rules across rapid settings actions', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const sessions = new GameSessions(store, actor);
+  const game = await sessions.create({ players: ['Ada'] });
+
+  await Promise.all([
+    sessions.dispatch(game.id, { type: 'settings', patch: { scoringMode: 'direct' } }),
+    sessions.dispatch(game.id, { type: 'settings', patch: { joinPolicy: 'closed' } }),
+    sessions.dispatch(game.id, { type: 'settings', patch: { allowSelfNaming: true } }),
+    sessions.dispatch(game.id, { type: 'settings', patch: { allowOlderEdits: true } }),
+  ]);
+
+  const saved = await sessions.resume(game.id);
+  expect(saved.game.settings).toMatchObject({
+    scoringMode: 'direct',
+    joinPolicy: 'closed',
+    allowSelfNaming: true,
+    allowOlderEdits: true,
+  });
+  expect(saved.queue.map(({ command }) => command.type)).toEqual([
+    'settings',
+    'settings',
+    'settings',
+    'settings',
+  ]);
 });
 
 it('persists activity timestamps and migrates older saved games without losing them', async () => {
@@ -216,6 +327,287 @@ it('keeps Saved player changes separate from game rosters and enforces device na
   expect((await sessions.resume(game.id)).game.players[0]?.name).toBe('Ada');
 });
 
+it('deletes an Ongoing game while preserving its device-level Saved players', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const calls: string[] = [];
+  const transport: Transport = {
+    publish: async (record) => record.game,
+    fetch: async () => createGame({}, { identityId: 'host', deviceId: 'phone', epoch: 1 }),
+    mutate: async (_id, _operation, _actor) =>
+      createGame({}, { identityId: 'host', deviceId: 'phone', epoch: 1 }),
+    sync: async (record) => ({ game: record.game, plan: null }),
+    resolve: async () => createGame({}, { identityId: 'host', deviceId: 'phone', epoch: 1 }),
+    join: async () => ({ game: null, gameId: 'unused' }),
+    delete: async (id) => {
+      calls.push(id);
+    },
+  };
+  const sessions = new GameSessions(
+    store,
+    { identityId: 'host', deviceId: 'phone', epoch: 1 },
+    transport,
+  );
+  const saved = await sessions.savePlayer('Ada');
+  const game = await sessions.create({ players: [saved.name] });
+  await sessions.cacheRemote({ ...game, shared: true });
+
+  await sessions.deleteGame(game.id);
+
+  expect(calls).toEqual([game.id]);
+  expect(await sessions.list()).toEqual([]);
+  expect(await sessions.savedPlayers()).toMatchObject([{ id: saved.id, name: 'Ada' }]);
+});
+
+it('keeps a cloud game saved when the server rejects deletion', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const game = createGame({}, { identityId: 'host', deviceId: 'phone', epoch: 1 }, 'cloud-delete');
+  const transport: Transport = {
+    publish: async (record) => record.game,
+    fetch: async () => game,
+    mutate: async () => game,
+    sync: async () => ({ game, plan: null }),
+    resolve: async () => game,
+    join: async () => ({ game: null, gameId: game.id }),
+    delete: async () => {
+      throw new GameError('forbidden', 'Only the host can delete this game.');
+    },
+  };
+  const sessions = new GameSessions(
+    store,
+    { identityId: 'host', deviceId: 'phone', epoch: 1 },
+    transport,
+  );
+  await sessions.cacheRemote({ ...game, shared: true });
+
+  await expect(sessions.deleteGame(game.id)).rejects.toThrow('Only the host can delete this game.');
+  expect((await sessions.list()).map(({ game: saved }) => saved.id)).toEqual([game.id]);
+});
+
+it('queues an online deletion after a transient server failure', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const game = createGame({}, actor, 'transient-delete');
+  const transport: Transport = {
+    publish: async (record) => record.game,
+    fetch: async () => game,
+    mutate: async () => game,
+    sync: async () => ({ game, plan: null }),
+    resolve: async () => game,
+    join: async () => ({ game: null, gameId: game.id }),
+    delete: async () => {
+      throw new Error('temporary server failure');
+    },
+  };
+  const sessions = new GameSessions(store, actor, transport);
+  await sessions.cacheRemote({ ...game, shared: true });
+
+  await sessions.deleteGame(game.id);
+
+  expect(await sessions.list()).toEqual([]);
+  expect(await sessions.hasPendingDeletion(game.id)).toBe(true);
+});
+
+it('hides an offline deletion across restart and retries it until the server accepts it', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const game = createGame({}, actor, 'queued-delete');
+  let attempts = 0;
+  const transport: Transport = {
+    publish: async (record) => record.game,
+    fetch: async () => game,
+    mutate: async () => game,
+    sync: async () => ({ game, plan: null }),
+    resolve: async () => game,
+    join: async () => ({ game: null, gameId: game.id }),
+    delete: async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error('temporary server failure');
+    },
+  };
+  let sessions = new GameSessions(store, actor, transport);
+  const saved = await sessions.savePlayer('Ada');
+  await sessions.cacheRemote({ ...game, shared: true });
+
+  await sessions.deleteGame(game.id, { offline: true });
+  expect(await sessions.list()).toEqual([]);
+  sessions = new GameSessions(store, actor, transport);
+  expect(await sessions.list()).toEqual([]);
+  expect(await sessions.syncPendingDeletions()).toEqual([]);
+  expect(await sessions.list()).toEqual([]);
+  expect(attempts).toBe(1);
+  expect(await sessions.syncPendingDeletions()).toEqual([]);
+  expect(await sessions.list()).toEqual([]);
+  expect(attempts).toBe(2);
+  expect(await sessions.savedPlayers()).toMatchObject([{ id: saved.id, name: 'Ada' }]);
+});
+
+it('restores a pending deletion only after a definitive authorization or state rejection', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const game = createGame({ name: 'Rejected game' }, actor, 'rejected-delete');
+  let failure: Error = new Error('server unavailable');
+  const transport: Transport = {
+    publish: async (record) => record.game,
+    fetch: async () => game,
+    mutate: async () => game,
+    sync: async () => ({ game, plan: null }),
+    resolve: async () => game,
+    join: async () => ({ game: null, gameId: game.id }),
+    delete: async () => {
+      throw failure;
+    },
+  };
+  const sessions = new GameSessions(store, actor, transport);
+  await sessions.cacheRemote({ ...game, shared: true });
+  await sessions.deleteGame(game.id, { offline: true });
+
+  await sessions.syncPendingDeletions();
+  expect(await sessions.list()).toEqual([]);
+  expect(await sessions.hasPendingDeletion(game.id)).toBe(true);
+
+  failure = new GameError('forbidden', 'Only the host can delete this game.');
+  await expect(sessions.syncPendingDeletions()).resolves.toEqual([
+    {
+      gameId: game.id,
+      gameName: 'Rejected game',
+      message: 'Only the host can delete this game.',
+    },
+  ]);
+  expect(await sessions.hasPendingDeletion(game.id)).toBe(false);
+  expect((await sessions.list()).map((record) => record.game.id)).toEqual([game.id]);
+});
+
+it('treats an already missing remote game as a completed pending deletion', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const game = createGame({}, actor, 'missing-delete');
+  const transport: Transport = {
+    publish: async (record) => record.game,
+    fetch: async () => game,
+    mutate: async () => game,
+    sync: async () => ({ game, plan: null }),
+    resolve: async () => game,
+    join: async () => ({ game: null, gameId: game.id }),
+    delete: async () => {
+      throw new GameError('not_found', 'Game not found.');
+    },
+  };
+  const sessions = new GameSessions(store, actor, transport);
+  await sessions.cacheRemote({ ...game, shared: true });
+  await sessions.deleteGame(game.id, { offline: true });
+
+  await expect(sessions.syncPendingDeletions()).resolves.toEqual([]);
+  expect(await sessions.list()).toEqual([]);
+  expect(await sessions.hasPendingDeletion(game.id)).toBe(false);
+});
+
+it('does not let a cloud refresh restore a game with a pending deletion', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const game = createGame({}, actor, 'refresh-delete');
+  const sessions = new GameSessions(store, actor);
+  await sessions.cacheRemote({ ...game, shared: true });
+  await sessions.deleteGame(game.id, { offline: true });
+
+  await sessions.cacheRemote({ ...game, shared: true });
+
+  expect(await sessions.list()).toEqual([]);
+  expect(await sessions.hasPendingDeletion(game.id)).toBe(true);
+});
+
+it('migrates a hidden pending deletion so a later rejection restores it to the current library', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'guest', deviceId: 'phone', epoch: 1 };
+  const game = createGame({ name: 'Migrated game' }, actor, 'migrated-delete');
+  const transport: Transport = {
+    publish: async (record) => record.game,
+    fetch: async () => game,
+    mutate: async () => game,
+    sync: async () => ({ game, plan: null }),
+    resolve: async () => game,
+    join: async () => ({ game: null, gameId: game.id }),
+    delete: async () => {
+      throw new GameError('forbidden', 'Only the host can delete this game.');
+    },
+  };
+  const sessions = new GameSessions(store, actor, transport);
+  await sessions.cacheRemote({ ...game, shared: true });
+  await sessions.deleteGame(game.id, { offline: true });
+  await sessions.migrateIdentity('account');
+
+  await sessions.syncPendingDeletions();
+
+  expect(await sessions.list()).toMatchObject([
+    { game: { id: game.id, hostId: 'account' }, ownerId: 'account' },
+  ]);
+  expect(await sessions.hasPendingDeletion(game.id)).toBe(false);
+});
+
+it('evicts a remotely deleted shared game from this device and preserves Saved players', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const sessions = new GameSessions(store, { identityId: 'guest', deviceId: 'phone', epoch: 1 });
+  const saved = await sessions.savePlayer('Ada');
+  const game = createGame({}, sessions.actor, 'remote-delete');
+  await sessions.cacheRemote({ ...game, shared: true });
+
+  await sessions.forgetRemote(game.id);
+
+  expect(await sessions.list()).toEqual([]);
+  expect(await sessions.savedPlayers()).toMatchObject([{ id: saved.id, name: 'Ada' }]);
+});
+
+it('orders Saved players by recent game use, with alphabetical ties and a selectable alphabetical order', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const sessions = new GameSessions(store, { identityId: 'guest', deviceId: 'phone', epoch: 1 });
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime('2026-11-19T21:00:00Z');
+    await sessions.savePlayer('Ada');
+    await sessions.savePlayer('Mina');
+    expect((await sessions.savedPlayers()).every((player) => player.lastUsedAt === undefined)).toBe(
+      true,
+    );
+    await expect(sessions.create({ players: [] })).rejects.toThrow('Add at least one player.');
+    expect((await sessions.savedPlayers()).every((player) => player.lastUsedAt === undefined)).toBe(
+      true,
+    );
+    await sessions.create({ players: ['Ada', 'Mina'] });
+    vi.setSystemTime('2026-11-20T21:00:00Z');
+    await sessions.savePlayer('Zoe');
+    await sessions.create({ players: ['Zoe'] });
+
+    expect((await sessions.savedPlayers()).map((player) => player.name)).toEqual([
+      'Zoe',
+      'Ada',
+      'Mina',
+    ]);
+    expect((await sessions.savedPlayers('alphabetical')).map((player) => player.name)).toEqual([
+      'Ada',
+      'Mina',
+      'Zoe',
+    ]);
+    await sessions.setPreference('saved-player-sort', 'alphabetical');
+    const restarted = new GameSessions(store, {
+      identityId: 'guest',
+      deviceId: 'phone',
+      epoch: 1,
+    });
+    await expect(restarted.preference('saved-player-sort', 'recent')).resolves.toBe('alphabetical');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('keeps device Saved players when the account identity changes', async () => {
   const store = new SqliteStore(database());
   await store.initialize();
@@ -291,4 +683,201 @@ it('saves only reusable rules and leaves the source game setup and history untou
     name: 'Uno night',
     players: [{ name: 'Ada' }, { name: 'Lin' }],
   });
+});
+
+it('syncs queued Table rules before marking an existing remote backup current', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  let remote: ReturnType<typeof createGame> | null = null;
+  const transport: Transport = {
+    publish: async (record) => {
+      if (remote) return structuredClone(remote);
+      remote = structuredClone(record.game);
+      return structuredClone(remote);
+    },
+    fetch: async (gameId) => {
+      if (!remote || remote.id !== gameId) throw new GameError('not_found', 'Game not found.');
+      return structuredClone(remote);
+    },
+    mutate: async (_gameId, operation, syncActor) => {
+      if (!remote) throw new GameError('not_found', 'Game not found.');
+      remote = applyOperation(remote, syncActor, operation);
+      return structuredClone(remote);
+    },
+    sync: async (record, syncActor) => {
+      if (!remote) throw new GameError('not_found', 'Game not found.');
+      for (const operation of record.queue)
+        if (!remote.appliedOperationIds.includes(operation.id))
+          remote = applyOperation(remote, syncActor, operation);
+      return { game: structuredClone(remote), plan: null };
+    },
+    resolve: async () => {
+      if (!remote) throw new GameError('not_found', 'Game not found.');
+      return structuredClone(remote);
+    },
+    join: async () => ({ game: null, gameId: 'unused' }),
+    delete: async () => {},
+  };
+  const sessions = new GameSessions(store, actor, transport);
+  const game = await sessions.create({ players: ['Ada'] });
+  remote = structuredClone(game);
+
+  await sessions.dispatch(game.id, {
+    type: 'settings',
+    patch: { scoringMode: 'direct', joinPolicy: 'closed' },
+  });
+  await sessions.dispatch(game.id, {
+    type: 'settings',
+    patch: { allowSelfNaming: true },
+  });
+  await sessions.dispatch(game.id, {
+    type: 'settings',
+    patch: { allowOlderEdits: true },
+  });
+
+  await sessions.backup(game.id);
+
+  const saved = await sessions.resume(game.id);
+  expect(saved.game.settings).toMatchObject({
+    scoringMode: 'direct',
+    joinPolicy: 'closed',
+    allowSelfNaming: true,
+    allowOlderEdits: true,
+  });
+  expect(saved.queue).toHaveLength(0);
+  expect(saved.cloud).toBe(true);
+  expect(remote?.settings).toMatchObject(saved.game.settings);
+});
+
+it('keeps existing local Table rules when a cloud sync base lacks their operations', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const base = createGame(
+    { players: ['Ada'], settings: { scoringMode: 'host_only' } },
+    actor,
+    'existing-cloud-game',
+  );
+  const game = structuredClone(base);
+  game.settings = {
+    ...game.settings,
+    scoringMode: 'direct',
+    joinPolicy: 'open',
+    allowSelfNaming: true,
+    allowOlderEdits: true,
+  };
+  const operation: Operation = {
+    id: 'latest-table-rule',
+    at: new Date().toISOString(),
+    command: { type: 'settings', patch: { joinPolicy: 'open' } },
+    offline: false,
+  };
+  await store.set([
+    {
+      key: 'game:' + game.id,
+      value: {
+        game,
+        base,
+        setup: { name: game.name },
+        queue: [operation],
+        cloud: true,
+        ownerId: actor.identityId,
+        syncError: null,
+      },
+    },
+  ]);
+  const transport: Transport = {
+    publish: async (record) => record.game,
+    fetch: async () => base,
+    delete: async () => {},
+    mutate: async () => base,
+    sync: async (record, syncActor) => {
+      let synced = structuredClone(record.base);
+      for (const queued of record.queue) synced = applyOperation(synced, syncActor, queued);
+      return { game: synced, plan: null };
+    },
+    resolve: async () => base,
+    join: async () => ({ game: null, gameId: game.id }),
+  };
+  const sessions = new GameSessions(store, actor, transport);
+
+  await sessions.sync(game.id);
+
+  expect((await sessions.resume(game.id)).game.settings).toMatchObject({
+    scoringMode: 'direct',
+    joinPolicy: 'open',
+    allowSelfNaming: true,
+    allowOlderEdits: true,
+  });
+});
+
+it('reasserts local Table rules when sync reports an already-applied operation', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const base = createGame(
+    { players: ['Ada'], settings: { scoringMode: 'host_only' } },
+    actor,
+    'retried-cloud-sync',
+  );
+  base.settings.joinPolicy = 'approval_required';
+  const operation: Operation = {
+    id: 'already-applied-setting',
+    at: new Date().toISOString(),
+    command: { type: 'settings', patch: { scoringMode: 'direct' } },
+    offline: false,
+  };
+  const local = applyOperation(base, actor, operation);
+  const firstResponse = structuredClone(local);
+  firstResponse.settings.scoringMode = 'host_only';
+  const finalResponse = structuredClone(local);
+  finalResponse.settings.joinPolicy = 'open';
+  let syncCalls = 0;
+  const transport: Transport = {
+    publish: async (record) => record.game,
+    fetch: async () => finalResponse,
+    delete: async () => {},
+    mutate: async () => finalResponse,
+    sync: async () => {
+      syncCalls += 1;
+      return {
+        game: structuredClone(syncCalls === 1 ? firstResponse : finalResponse),
+        plan: null,
+      };
+    },
+    resolve: async () => finalResponse,
+    join: async () => ({ game: null, gameId: local.id }),
+  };
+  await store.set([
+    {
+      key: 'game:' + local.id,
+      value: {
+        game: local,
+        base,
+        setup: { name: local.name },
+        queue: [operation],
+        cloud: true,
+        ownerId: actor.identityId,
+        syncError: null,
+      },
+    },
+  ]);
+  const sessions = new GameSessions(store, actor, transport);
+
+  await sessions.sync(local.id);
+
+  expect(syncCalls).toBe(2);
+  const saved = await sessions.resume(local.id);
+  expect(saved.game.settings).toMatchObject({
+    scoringMode: 'direct',
+    joinPolicy: 'approval_required',
+  });
+  expect(saved.queue).toHaveLength(2);
+  const { gameType: _gameType, rounds: _rounds, ...settingsPatch } = local.settings;
+  expect(saved.queue.at(-1)?.command).toMatchObject({
+    type: 'settings',
+    patch: settingsPatch,
+  });
+  expect(saved.syncError).toContain('waiting to sync');
 });

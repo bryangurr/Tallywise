@@ -32,6 +32,10 @@ _Avoid_: main score
 An addition to or subtraction from a player or team's tracker total.
 _Avoid_: score overwrite
 
+**Score submission permission**:
+A game's rule that determines whether a person may submit a Score change for a Player or Team.
+_Avoid_: score access
+
 **Score history**:
 The record of tracker changes and corrections in a game, whether or not the game uses rounds.
 _Avoid_: round history
@@ -58,6 +62,22 @@ _Avoid_: team scorer, scorekeeper
 A named participant in a game, scored individually or assigned to one team, independent of their device or account.
 _Avoid_: device, account
 
+**Player claim**:
+A joining person's association with an existing Player in the game roster, so their game actions use that Player's identity.
+_Avoid_: name match
+
+**Claimed player**:
+A Player whose scoring identity is already associated with a member identity in the game.
+_Avoid_: owned player
+
+**Unclaimed player**:
+A Player in the game roster whose scoring identity is not yet associated with a member identity.
+_Avoid_: unowned player
+
+**Player removal**:
+A host's permanent removal of a Player and their individual score entries from one ongoing Game session; it does not remove a corresponding Saved player.
+_Avoid_: departure, saved-player deletion
+
 **Saved player**:
 A reusable person entry stored on a device and selectable as a participant in future games; saved player names are unique on that device.
 _Avoid_: player profile
@@ -70,8 +90,8 @@ A person who can see a shared game's leaderboard without being a scored player o
 _Avoid_: view-only player
 
 **Departure**:
-A player's explicit exit from a game, initiated by the player or host; a lost connection is not a departure.
-_Avoid_: disconnection
+A player's explicit exit from a game that ends their participation while retaining their roster identity and score history; a lost connection is not a departure.
+_Avoid_: disconnection, player removal
 
 **Host**:
 The sole administrator of a game, with authority to score for any player or team and manage the game.

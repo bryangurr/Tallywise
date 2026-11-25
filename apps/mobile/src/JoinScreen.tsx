@@ -28,6 +28,11 @@ export function JoinScreen({
 }) {
   const [code, setCode] = useState(initialCode ?? '');
   const [name, setName] = useState('');
+  const [roster, setRoster] = useState<{ id: string; name: string; status: string }[]>([]);
+  const [joinPolicy, setJoinPolicy] = useState<'open' | 'approval_required' | 'closed' | null>(
+    null,
+  );
+  const [claimPlayerId, setClaimPlayerId] = useState('');
   const [role, setRole] = useState<'player' | 'spectator'>('player');
   const [scan, setScan] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
@@ -46,8 +51,39 @@ export function JoinScreen({
     }, 5000);
     return () => clearInterval(timer);
   }, [pendingId, runtime, onJoined]);
+  useEffect(() => {
+    const normalized = invitationCode(code);
+    if (normalized.length < 6) {
+      setRoster([]);
+      setJoinPolicy(null);
+      setClaimPlayerId('');
+      return;
+    }
+    let cancelled = false;
+    void runtime.sessions
+      .resolveInvitation(normalized)
+      .then((invitation) => {
+        if (!cancelled) {
+          setRoster(invitation.players);
+          setJoinPolicy(invitation.joinPolicy);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setRoster([]);
+          setJoinPolicy(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [code, runtime]);
   return (
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+    >
       <Text style={styles.label}>There’s a place for you</Text>
       <Text style={styles.title}>Join the table.</Text>
       <Text style={styles.muted}>
@@ -61,6 +97,21 @@ export function JoinScreen({
           autoCapitalize="characters"
           autoCorrect={false}
         />
+        {joinPolicy === 'closed' ? (
+          <Text style={styles.muted}>This game is closed to new guests.</Text>
+        ) : roster.length > 0 ? (
+          <Choices
+            label="Player identity"
+            options={[
+              { value: '', label: 'Create a new player' },
+              ...roster
+                .filter((player) => player.status !== 'departed')
+                .map((player) => ({ value: player.id, label: player.name })),
+            ]}
+            value={claimPlayerId}
+            onChange={setClaimPlayerId}
+          />
+        ) : null}
         <Button
           title={scan ? 'Close camera' : 'Scan QR code'}
           secondary
@@ -103,13 +154,26 @@ export function JoinScreen({
         />
         <ErrorText error={error} />
         <Button
-          title="Pull up a chair →"
-          disabled={!code.trim() || !name.trim()}
+          title="Pull up a chair"
+          disabled={joinPolicy === 'closed' || !code.trim() || (!claimPlayerId && !name.trim())}
           onPress={async () => {
             setError(null);
             try {
               await runtime.ensureOnlineIdentity();
-              const result = await runtime.sessions.join(invitationCode(code), name, role);
+              if (joinPolicy === 'closed') return;
+              if (joinPolicy === null) {
+                const invite = await runtime.sessions.resolveInvitation(invitationCode(code));
+                setRoster(invite.players);
+                setJoinPolicy(invite.joinPolicy);
+                if (invite.joinPolicy === 'closed') return;
+                if (invite.players.length) return;
+              }
+              const result = await runtime.sessions.join(
+                invitationCode(code),
+                name.trim() || roster.find((player) => player.id === claimPlayerId)?.name || '',
+                role,
+                role === 'player' ? claimPlayerId || undefined : undefined,
+              );
               if (result.game) onJoined(result.game.id);
               else setPendingId(result.gameId);
             } catch (error) {

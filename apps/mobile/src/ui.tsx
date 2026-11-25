@@ -1,7 +1,11 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { SymbolView } from 'expo-symbols';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
+  PanResponder,
   StyleSheet,
   Text,
   TextInput,
@@ -63,8 +67,89 @@ export const styles = StyleSheet.create({
   error: { color: colors.red, fontSize: 14, lineHeight: 21 },
   divider: { height: 1, backgroundColor: colors.line },
 });
+export function KeyboardAvoidingSurface({ children }: { children: ReactNode }) {
+  return (
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={0}
+    >
+      {children}
+    </KeyboardAvoidingView>
+  );
+}
 export function Card({ children, style }: { children: ReactNode; style?: ViewStyle }) {
   return <View style={[styles.card, style]}>{children}</View>;
+}
+export function SheetHandle({ onDismiss }: { onDismiss: () => void }) {
+  const responder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, gesture) =>
+          gesture.dy > 5 && gesture.dy > Math.abs(gesture.dx) * 1.2,
+        onPanResponderRelease: (_, gesture) => {
+          if (gesture.dy > 70) onDismiss();
+        },
+      }),
+    [onDismiss],
+  );
+  return (
+    <View
+      {...responder.panHandlers}
+      accessibilityLabel="Drag down to close"
+      style={{ height: 24, alignItems: 'center', justifyContent: 'center' }}
+    >
+      <View style={{ width: 38, height: 4, borderRadius: 2, backgroundColor: colors.line }} />
+    </View>
+  );
+}
+export function SheetHeader({
+  title,
+  onClose,
+  onDone,
+  right,
+}: {
+  title: string;
+  onClose: () => void;
+  onDone: () => void;
+  right?: ReactNode;
+}) {
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        padding: 22,
+      }}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Close"
+        onPress={onClose}
+        hitSlop={10}
+        style={{ width: 36, alignItems: 'flex-start' }}
+      >
+        <SymbolView name={{ ios: 'xmark', android: 'close' }} size={22} tintColor={colors.ink} />
+      </Pressable>
+      <Text style={styles.heading}>{title}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        {right}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Done"
+          onPress={onDone}
+          hitSlop={10}
+        >
+          <SymbolView
+            name={{ ios: 'checkmark', android: 'check' }}
+            size={22}
+            tintColor={colors.ink}
+          />
+        </Pressable>
+      </View>
+    </View>
+  );
 }
 export function Button({
   title,
@@ -137,18 +222,27 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
 }
 export function Choices<T extends string>({
   label,
+  labelTint,
   options,
   value,
   onChange,
 }: {
   label: string;
-  options: { value: T; label: string }[];
+  labelTint?: string;
+  options: { value: T; label: string; tint?: string }[];
   value: T;
   onChange: (value: T) => void;
 }) {
   return (
     <View style={{ gap: 10 }}>
-      <Text style={styles.label}>{label}</Text>
+      <Text
+        style={[
+          styles.label,
+          labelTint ? { backgroundColor: labelTint, borderRadius: 6, paddingHorizontal: 6 } : null,
+        ]}
+      >
+        {label}
+      </Text>
       <View style={styles.row}>
         {options.map((option) => (
           <Pressable
@@ -160,14 +254,14 @@ export function Choices<T extends string>({
               paddingHorizontal: 14,
               paddingVertical: 10,
               borderRadius: 12,
-              borderWidth: 1,
-              borderColor: value === option.value ? colors.ink : colors.line,
-              backgroundColor: value === option.value ? colors.ink : colors.white,
+              borderWidth: option.tint && value === option.value ? 2 : 1,
+              borderColor: value === option.value ? colors.ink : (option.tint ?? colors.line),
+              backgroundColor: option.tint ?? (value === option.value ? colors.ink : colors.white),
             }}
           >
             <Text
               style={{
-                color: value === option.value ? colors.white : colors.ink,
+                color: option.tint ? colors.ink : value === option.value ? colors.white : colors.ink,
                 fontWeight: '500',
               }}
             >
@@ -181,10 +275,12 @@ export function Choices<T extends string>({
 }
 export function Toggle({
   label,
+  labelTint,
   value,
   onChange,
 }: {
   label: string;
+  labelTint?: string;
   value: boolean;
   onChange: (value: boolean) => void;
 }) {
@@ -195,7 +291,15 @@ export function Toggle({
       onPress={() => onChange(!value)}
       style={styles.between}
     >
-      <Text style={[styles.body, { flex: 1 }]}>{label}</Text>
+      <Text
+        style={[
+          styles.body,
+          { flex: 1 },
+          labelTint ? { backgroundColor: labelTint, borderRadius: 6, paddingHorizontal: 6 } : null,
+        ]}
+      >
+        {label}
+      </Text>
       <View
         style={{
           width: 44,

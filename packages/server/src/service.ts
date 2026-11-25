@@ -19,13 +19,18 @@ export interface GameRepository {
   findInvitation(code: string): Promise<Game | null>;
   commit(game: Game, expectedRevision: number, plan?: ReconciliationPlan | null): Promise<boolean>;
   plan(id: string): Promise<ReconciliationPlan | null>;
+  delete(id: string, hostId: string, expectedRevision: number): Promise<boolean>;
 }
 export class GameServer {
   constructor(private repository: GameRepository) {}
   async invitation(code: string) {
     const game = await this.repository.findInvitation(code.toUpperCase());
     ensure(game?.shared, 'invalid_invitation', 'This invitation is no longer valid.');
-    return { name: game.name, joinPolicy: game.settings.joinPolicy };
+    return {
+      name: game.name,
+      joinPolicy: game.settings.joinPolicy,
+      players: game.players.map(({ id, name, status }) => ({ id, name, status })),
+    };
   }
   async joinStatus(code: string, actor: Actor) {
     const game = await this.repository.findInvitation(code.toUpperCase());
@@ -40,6 +45,16 @@ export class GameServer {
     const game = await this.load(gameId);
     ensure(canRead(game, actor.identityId), 'forbidden', 'You are not a member of this game.');
     return game;
+  }
+  async delete(gameId: string, actor: Actor) {
+    const game = await this.load(gameId);
+    ensure(game.hostId === actor.identityId, 'forbidden', 'Only the host can delete this game.');
+    ensure(game.lifecycle === 'active', 'invalid_state', 'Only Ongoing games can be deleted.');
+    ensure(
+      await this.repository.delete(gameId, actor.identityId, game.revision),
+      'conflict',
+      'This game changed. Refresh before deleting.',
+    );
   }
   async publish(gameId: string, setup: unknown, operations: unknown[], actor: Actor, share = true) {
     if (share || operations.some((operation) => isShareOperation(operation)))
@@ -106,6 +121,7 @@ export class GameServer {
     role: 'player' | 'spectator',
     actor: Actor,
     operationId: string,
+    claimPlayerId?: string,
   ) {
     const found = await this.repository.findInvitation(code.toUpperCase());
     ensure(found, 'invalid_invitation', 'This invitation is no longer valid.');
@@ -113,7 +129,13 @@ export class GameServer {
       applyOperation(current, actor, {
         id: operationId,
         at: new Date().toISOString(),
-        command: { type: 'join', code: code.toUpperCase(), name, role },
+        command: {
+          type: 'join',
+          code: code.toUpperCase(),
+          name,
+          role,
+          ...(claimPlayerId ? { claimPlayerId } : {}),
+        },
       }),
     );
     return { game: canRead(game, actor.identityId) ? game : null, gameId: game.id };

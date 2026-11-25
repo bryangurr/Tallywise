@@ -25,12 +25,13 @@ export function createParticipantApi(client, deviceId = crypto.randomUUID()) {
     resolve(code) {
       return request({ action: 'invitation', code: cleanInvitationCode(code) });
     },
-    join(code, name, role) {
+    join(code, name, role, claimPlayerId) {
       return request({
         action: 'join',
         code: cleanInvitationCode(code),
         name,
         role,
+        claimPlayerId,
         deviceId,
         operationId: crypto.randomUUID(),
       });

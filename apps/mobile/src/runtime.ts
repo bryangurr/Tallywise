@@ -8,6 +8,7 @@ import {
   type Preset,
 } from '@tallywise/client';
 import type { Game } from '@tallywise/domain';
+import { verifyThenSync } from './sign-in-flow';
 
 const secureStorage = {
   getItem: (key: string) => SecureStore.getItemAsync(key),
@@ -62,6 +63,10 @@ export async function openRuntime() {
     const games = await client.from('games').select('state');
     if (games.error) throw games.error;
     const local = await sessions.list();
+    const remoteIds = new Set((games.data ?? []).map((item) => (item.state as Game).id));
+    for (const record of local)
+      if (record.cloud && !remoteIds.has(record.game.id))
+        await sessions.forgetRemote(record.game.id);
     for (const item of games.data ?? []) {
       const game = item.state as Game;
       if (!local.some((record) => record.game.id === game.id)) await sessions.cacheRemote(game);
@@ -124,7 +129,18 @@ export async function openRuntime() {
     if (session.user.is_anonymous)
       await SecureStore.setItemAsync('tallywise.guestProof', JSON.stringify(session));
     const result = await client!.auth.signInWithOtp({ email });
-    if (result.error) throw result.error;
+    if (result.error) {
+      const detail = result.error.message.toLowerCase();
+      if (
+        detail.includes('rate limit') ||
+        detail.includes('too many') ||
+        detail.includes('frequency')
+      )
+        throw new Error(
+          'A sign-in email was sent recently or the email provider is limiting messages. Wait a little, then try again.',
+        );
+      throw result.error;
+    }
   }
   async function finishAccountMerge() {
     if (!client || !remote) return;
@@ -167,9 +183,13 @@ export async function openRuntime() {
   }
   async function verifyCode(email: string, token: string) {
     if (!client) throw new Error('Configure Supabase to sign in.');
-    const result = await client.auth.verifyOtp({ email, token, type: 'email' });
-    if (result.error) throw result.error;
-    await finishAccountMerge();
+    return verifyThenSync(async () => {
+      const result = await client.auth.verifyOtp({ email, token, type: 'email' });
+      if (result.error) throw result.error;
+      if (!result.data.user || result.data.user.is_anonymous)
+        throw new Error('The sign-in code did not create an account session.');
+      return { email: result.data.user.email ?? email };
+    }, finishAccountMerge);
   }
   async function logOut() {
     if (!client) throw new Error('Configure Supabase to sign out.');
@@ -194,6 +214,7 @@ export async function openRuntime() {
     verifyCode,
     logOut,
     finishAccountMerge,
+    retryAccountSync: finishAccountMerge,
   };
 }
 export type Runtime = Awaited<ReturnType<typeof openRuntime>>;

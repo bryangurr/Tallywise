@@ -51,3 +51,12 @@ Add these Actions **repository secrets**:
 | `SUPABASE_DB_PASSWORD`  | The database password for that project                                                                                                   |
 
 Review each database migration before merging it to `main`; successful migrations and function deployments affect the production project.
+
+### Hosted email-code sign-in acceptance
+
+Before release, a human operator must verify both email delivery criteria in the hosted Supabase project and its SMTP provider:
+
+- Set Supabase Auth's email OTP send frequency to **60 seconds per destination address** (`auth.email.max_frequency`) to match the app's resend cooldown. Apply this in the hosted project's Auth rate-limit settings. The `max_frequency = "60s"` value in `supabase/config.toml` applies to local Supabase only; hosted project settings are configured separately and are not changed by this repository.
+- Confirm that the hosted Auth SMTP sender is configured and verified, and that the sender and provider have enough delivery capacity for expected product volume. Provider throttles or quotas may be stricter than Auth's per-address cooldown.
+
+Record acceptance of both checks during deployment. Repository configuration is not evidence that the hosted Auth setting or sender capacity has been applied or verified; those states require human confirmation in the hosted services.
