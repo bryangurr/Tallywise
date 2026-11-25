@@ -16,13 +16,32 @@ export class SupabaseTransport implements Transport {
   async request<T>(body: Record<string, unknown>): Promise<T> {
     const { data, error } = await this.client.functions.invoke('game-api', { body });
     if (error) {
-      let message = error.message;
+      const operation =
+        typeof body.action === 'string' && /^[a-z_]+$/.test(body.action) ? body.action : 'request';
+      let status: number | null = null;
+      let code: string | null = null;
+      let safeMessage: string | null = null;
+      let details: unknown = null;
       if ('context' in error && error.context instanceof Response) {
+        status = error.context.status;
         const payload = await error.context.json().catch(() => null);
-        if (payload?.code) throw new GameError(payload.code, payload.error, payload.details);
-        message = payload?.error ?? message;
+        if (payload && typeof payload === 'object') {
+          const response = payload as { code?: unknown; error?: unknown; details?: unknown };
+          if (typeof response.code === 'string' && response.code.trim()) code = response.code;
+          if (typeof response.error === 'string' && response.error.trim())
+            safeMessage = response.error;
+          details = response.details ?? null;
+        }
       }
-      throw new Error(message);
+      if (!code) {
+        if (status === 401) code = 'unauthorized';
+        if (status === 403) code = 'forbidden';
+        if (status === 409) code = 'conflict';
+      }
+      console.warn('Edge Function request rejected', { operation, status, code });
+      if (code)
+        throw new GameError(code, safeMessage ?? rejectionMessage(operation, status), details);
+      throw new Error(safeMessage ?? rejectionMessage(operation, status));
     }
     return data as T;
   }
@@ -103,4 +122,15 @@ export class SupabaseTransport implements Transport {
       void this.client.removeChannel(channel);
     };
   }
+}
+
+function rejectionMessage(operation: string, status: number | null) {
+  if (status === 401) return 'Your sign-in has expired. Sign in again, then retry this request.';
+  if (status === 403)
+    return `You do not have permission to ${operation.replaceAll('_', ' ')}. Ask the game host to check your access.`;
+  if (status === 409)
+    return `The game changed before this ${operation.replaceAll('_', ' ')} request finished. Refresh the game and try again.`;
+  return status === null
+    ? `The ${operation.replaceAll('_', ' ')} request could not be completed. Check your connection and try again.`
+    : `The ${operation.replaceAll('_', ' ')} request was rejected (HTTP ${status}). Try again.`;
 }

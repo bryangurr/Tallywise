@@ -5,6 +5,7 @@ import type { Game } from '@tallywise/domain';
 import type { Preset } from '@tallywise/client';
 import { openRuntime, type Runtime } from './runtime';
 import { message } from './ui';
+import { latestAppError, updateAppErrors } from './app-errors';
 
 export type AppTab = 'home' | 'presets' | 'join' | 'account';
 
@@ -34,7 +35,10 @@ const AppStateContext = createContext<AppStateValue | null>(null);
 
 export function AppStateProvider({ children }: PropsWithChildren) {
   const [runtime, setRuntime] = useState<Runtime | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [appErrors, setAppErrors] = useState<{ operation: string; message: string }[]>([]);
+  const error = latestAppError(appErrors);
+  const setError = (next: string | null, operation = 'app') =>
+    setAppErrors((errors) => updateAppErrors(errors, operation, next));
   const [gameId, setGameId] = useState<string | null>(null);
   const [pendingShareGameId, setPendingShareGameId] = useState<string | null>(null);
   const [setup, setSetup] = useState(false);
@@ -46,8 +50,11 @@ export function AppStateProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     void openRuntime()
-      .then(setRuntime)
-      .catch((error) => setError(message(error)));
+      .then((opened) => {
+        setRuntime(opened);
+        setError(null, 'runtime');
+      })
+      .catch((error) => setError(message(error), 'runtime'));
     return NetInfo.addEventListener((state) =>
       setOnline(Boolean(state.isConnected && state.isInternetReachable !== false)),
     );
@@ -76,6 +83,7 @@ export function AppStateProvider({ children }: PropsWithChildren) {
       retrying = true;
       try {
         const rejected = await runtime.sessions.syncPendingDeletions();
+        setError(null, 'pending-deletions');
         for (const deletion of rejected)
           Alert.alert(
             'Could not delete game',
@@ -94,7 +102,7 @@ export function AppStateProvider({ children }: PropsWithChildren) {
           timer = undefined;
         }
       } catch (error) {
-        setError(message(error));
+        setError(message(error), 'pending-deletions');
       } finally {
         retrying = false;
       }
@@ -114,13 +122,17 @@ export function AppStateProvider({ children }: PropsWithChildren) {
     void runtime.client.auth
       .getSession()
       .then(async ({ data }) => {
-        if (!data.session) return;
+        if (!data.session) {
+          setError(null, 'account-restore');
+          return;
+        }
         if (data.session.user.is_anonymous) await runtime.restoreCloud();
         else await runtime.finishAccountMerge();
+        setError(null, 'account-restore');
         authorized = true;
         await retry();
       })
-      .catch((error) => setError(message(error)));
+      .catch((error) => setError(message(error), 'account-restore'));
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
