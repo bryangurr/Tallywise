@@ -16,6 +16,10 @@ _Avoid_: preset
 A game session that has not been finished; it remains ongoing while paused or while offline changes need review.
 _Avoid_: active game
 
+**Game deletion**:
+The Host's permanent removal of an Ongoing game and its game-specific data; for a shared game, deletion applies to all participants.
+_Avoid_: player removal
+
 **Score tracker**:
 A named integer quantity recorded for each player or team in a game, with a shared starting value.
 _Avoid_: score type
