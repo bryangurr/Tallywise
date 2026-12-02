@@ -215,7 +215,7 @@ select {
 }
 .quick-adjustments .negative:hover,
 .sign-control.negative:hover {
-  background: color-mix(in srgb, var(--danger-fill), var(--danger) 12%);
+  background: color-mix(in srgb, var(--danger-fill), var(--danger) 5%);
 }
 .sign-control {
   width: 156px;
@@ -256,6 +256,11 @@ select:focus-visible {
 button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+.score-form button[type='submit']:disabled {
+  background: var(--soft);
+  color: var(--text);
+  opacity: 1;
 }
 @media (max-width: 600px) {
   header {
