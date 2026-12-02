@@ -32,6 +32,7 @@ export default function App({
   const {
     runtime,
     error,
+    accountSyncFailed,
     accountSyncRecovered,
     canRetryAccountSync,
     retryAccountSync,
@@ -76,7 +77,13 @@ export default function App({
         <View style={{ paddingHorizontal: 22 }}>
           <ErrorText error={error} />
           {canRetryAccountSync && (
-            <Button title="Retry sync" small secondary onPress={retryAccountSync} />
+            <Button
+              title="Retry sync"
+              small
+              secondary
+              disabled={!online}
+              onPress={retryAccountSync}
+            />
           )}
         </View>
       )}
@@ -124,6 +131,7 @@ export default function App({
         ) : tab === 'account' ? (
           <AccountScreen
             runtime={runtime}
+            onSyncFailed={pendingShareGameId ? accountSyncFailed : undefined}
             onSyncRecovered={accountSyncRecovered}
             onSignedIn={() => {
               if (pendingShareGameId) setGameId(pendingShareGameId);

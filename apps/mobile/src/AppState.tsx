@@ -20,6 +20,7 @@ export type AppTab = 'home' | 'presets' | 'join' | 'account';
 type AppStateValue = {
   runtime: Runtime | null;
   error: string | null;
+  accountSyncFailed: (detail: string) => void;
   accountSyncRecovered: () => void;
   canRetryAccountSync: boolean;
   retryAccountSync: () => void;
@@ -50,6 +51,7 @@ export function AppStateProvider({ children }: PropsWithChildren) {
   const error = latestAppError(appErrors);
   const setError = (next: string | null, operation = 'app') =>
     setAppErrors((errors) => updateAppErrors(errors, operation, next));
+  const accountSyncFailed = (detail: string) => setError(detail, 'account-restore');
   const accountSyncRecovered = () => setError(null, 'account-restore');
   const accountRestore = useRef<ReturnType<typeof createAccountRestore> | null>(null);
   const canRetryAccountSync = appErrors.some((error) => error.operation === 'account-restore');
@@ -178,6 +180,7 @@ export function AppStateProvider({ children }: PropsWithChildren) {
       value={{
         runtime,
         error,
+        accountSyncFailed,
         accountSyncRecovered,
         canRetryAccountSync,
         retryAccountSync,
