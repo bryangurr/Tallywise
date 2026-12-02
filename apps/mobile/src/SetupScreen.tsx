@@ -319,7 +319,7 @@ export function SetupScreen({
                 <SymbolView
                   name={{ ios: 'pencil', android: 'edit' }}
                   size={21}
-                  tintColor="#203C35"
+                  tintColor={colors.ink}
                 />
               </Pressable>
               <Pressable
@@ -353,7 +353,7 @@ export function SetupScreen({
                 <SymbolView
                   name={{ ios: 'trash', android: 'delete' }}
                   size={21}
-                  tintColor="#AA4539"
+                  tintColor={colors.danger}
                 />
               </Pressable>
             </View>
@@ -449,7 +449,7 @@ export function SetupScreen({
             </Card>
             <Button
               title="Save as a private preset"
-              secondary
+              outline
               onPress={() => {
                 setPresetNameValue(name.trim() || gameName('Game Night'));
                 setPresetNameStart(name.trim() || gameName('Game Night'));
@@ -700,7 +700,7 @@ export function SetupScreen({
         onRequestClose={closeSavePreset}
       >
         <KeyboardAvoidingSurface>
-          <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0006' }}>
+          <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.overlay }}>
             <Card style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
               <SheetHandle onDismiss={closeSavePreset} />
               <SheetHeader title="Save Rule preset" onClose={closeSavePreset} onDone={savePreset} />
@@ -838,7 +838,7 @@ export function SetupScreen({
         onRequestClose={closeRename}
       >
         <KeyboardAvoidingSurface>
-          <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0006' }}>
+          <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.overlay }}>
             <Card style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
               <SheetHandle onDismiss={closeRename} />
               <SheetHeader

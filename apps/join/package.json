@@ -5,6 +5,7 @@
   "type": "module",
   "dependencies": {
     "@supabase/supabase-js": "^2.89.0",
-    "@tallywise/domain": "*"
+    "@tallywise/domain": "*",
+    "@tallywise/theme": "*"
   }
 }

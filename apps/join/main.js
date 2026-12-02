@@ -1,3 +1,4 @@
+import './theme.js';
 import { updateGameView } from './live-view.js';
 import { createClient } from '@supabase/supabase-js';
 import { scoreHistory } from '@tallywise/domain/history';
