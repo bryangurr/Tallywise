@@ -314,6 +314,9 @@ root.addEventListener('submit', async (event) => {
         state.game = await api.mutate(state.game, {
           type: 'score',
           subjectId,
+          // Older servers use the last known tracker and ignore the new option.
+          trackerId: state.game.settings.primaryTrackerId,
+          usePrimaryTracker: true,
           value,
         });
         if ((draftVersions.get(input) ?? 0) === version) {

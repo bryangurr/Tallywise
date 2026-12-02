@@ -110,13 +110,11 @@ export function canRead(game: Game, identityId: string) {
 }
 export function applyOperation(input: Game, actor: Actor, raw: unknown): Game {
   const operation = operationSchema.parse(raw);
+  const submitted = operation.command;
   const command =
-    operation.command.type === 'score'
-      ? {
-          ...operation.command,
-          trackerId: operation.command.trackerId ?? input.settings.primaryTrackerId,
-        }
-      : operation.command;
+    submitted.type === 'score' && submitted.usePrimaryTracker
+      ? { ...submitted, trackerId: input.settings.primaryTrackerId }
+      : submitted;
   ensure(
     command.type === 'join' || canRead(input, actor.identityId),
     'forbidden',
@@ -509,9 +507,12 @@ export function applyOperation(input: Game, actor: Actor, raw: unknown): Game {
   return game;
 }
 
-type ScoreCommand = Extract<Command, { type: 'score' }> & { trackerId: string };
-
-function submitScore(game: Game, actor: Actor, operation: Operation, command: ScoreCommand) {
+function submitScore(
+  game: Game,
+  actor: Actor,
+  operation: Operation,
+  command: Extract<Command, { type: 'score' }>,
+) {
   ensure(!game.paused, 'paused', 'Scoring is paused.');
   ensure(!game.reconciling, 'reconciling', 'The host is reconciling offline changes.');
   const host = actor.identityId === game.hostId;
@@ -619,7 +620,7 @@ function addScore(
   game: Game,
   actor: Actor,
   operation: Operation,
-  command: ScoreCommand,
+  command: Extract<Command, { type: 'score' }>,
   replacesId: string | null,
   pending: boolean,
   suffix = '',

@@ -152,10 +152,13 @@ it('keeps the draft when the primary tracker changes and submits to the new trac
 
 it('submits to the current primary tracker before the next status refresh', async () => {
   inputScore('7');
+  const previousTrackerId = game.settings.primaryTrackerId;
   const trackerId = game.trackers[1].id;
   act(host, { type: 'settings', patch: { primaryTrackerId: trackerId } });
   submit();
   await vi.advanceTimersByTimeAsync(0);
+  const { command } = invoke.mock.lastCall[1].body.operation;
+  expect(command).toMatchObject({ trackerId: previousTrackerId, usePrimaryTracker: true });
   expect(game.scores.at(-1)).toMatchObject({ trackerId, value: 7 });
 });
 
