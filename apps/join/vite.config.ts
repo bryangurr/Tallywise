@@ -5,6 +5,14 @@ import { cssVariablesFor } from './theme-variables';
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'VITE_');
   return {
+    build: {
+      rollupOptions: {
+        input: {
+          home: fileURLToPath(new URL('index.html', import.meta.url)),
+          join: fileURLToPath(new URL('join/index.html', import.meta.url)),
+        },
+      },
+    },
     plugins: [
       {
         name: 'tallywise-app-associations',
@@ -27,9 +35,15 @@ export default defineConfig(({ mode }) => {
               fileName: '.well-known/apple-app-site-association',
               source: JSON.stringify({
                 applinks: {
-                  apps: [],
                   details: [
-                    { appID: `${env.VITE_IOS_TEAM_ID}.app.tallywise.mobile`, paths: ['/*'] },
+                    {
+                      appIDs: [`${env.VITE_IOS_TEAM_ID}.app.tallywise.mobile`],
+                      components: [
+                        { '/': '/join', '?': { code: '*' } },
+                        { '/': '/join/', '?': { code: '*' } },
+                        { '/': '/', '?': { code: '*' } },
+                      ],
+                    },
                   ],
                 },
               }),

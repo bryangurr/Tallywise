@@ -27,7 +27,8 @@ export const cssVariables = {
 
 export function cssVariablesFor(mode: ThemeMode): string {
   const palette = themes[mode];
-  return Object.entries(cssVariables)
-    .map(([variable, token]) => `${variable}:${palette[token]}`)
-    .join(';');
+  return [
+    ...Object.entries(cssVariables).map(([variable, token]) => `${variable}:${palette[token]}`),
+    ...Object.entries(palette.scoreCards).map(([color, tint]) => `--tint-${color}:${tint}`),
+  ].join(';');
 }

@@ -52,6 +52,12 @@ import {
 import { Controls } from './Controls';
 import { scoreCardBackground, scoreCardTints } from './score-card-colors';
 
+function gameInvitationUrl(code: string) {
+  const origin = process.env.EXPO_PUBLIC_JOIN_URL;
+  const query = `code=${encodeURIComponent(code)}`;
+  return origin ? `${origin.replace(/\/+$/, '')}/join/?${query}` : `tallywise://join?${query}`;
+}
+
 export function GameScreen({
   runtime,
   gameId,
@@ -249,9 +255,7 @@ export function GameScreen({
   }
   const mayScore = (subjectId: string) =>
     canSubmitFor(game, runtime.sessions.actor.identityId, subjectId);
-  const invitationUrl = process.env.EXPO_PUBLIC_JOIN_URL
-    ? `${process.env.EXPO_PUBLIC_JOIN_URL}/?code=${game.invitation}`
-    : `tallywise://join?code=${game.invitation}`;
+  const invitationUrl = gameInvitationUrl(game.invitation);
   const pendingRequests = game.requests.filter((request) => request.status === 'pending').length;
   async function openInvitationOptions() {
     let invitationGame = game;
@@ -272,9 +276,7 @@ export function GameScreen({
     const actions = [
       () => setInviteOpen(true),
       () => {
-        const url = process.env.EXPO_PUBLIC_JOIN_URL
-          ? `${process.env.EXPO_PUBLIC_JOIN_URL}/?code=${invitationGame.invitation}`
-          : `tallywise://join?code=${invitationGame.invitation}`;
+        const url = gameInvitationUrl(invitationGame.invitation);
         return Share.share({
           message: `Join ${invitationGame.name} on Tallywise: ${url}\nGame code: ${invitationGame.invitation}`,
         });
