@@ -26,3 +26,10 @@ Run on both iOS and Android, with a host and at least one second device. Use a c
 - Put the host offline. Score, advance, pause, change settings, confirm, kill, and restart. Submit from the online player against last-synced settings. Reconnect, review stale submissions and conflicts, choose each side and all-host values, and ensure losing values remain in history and no operation duplicates.
 - Resume an account-backed game on a second host device, acknowledge the takeover warning, then reconnect the original device. Its queue must remain available for review without replaying.
 - Sign a guest into a new account and an account with existing games and presets. Verify both libraries and player permissions survive. Restart after a sign-in interruption and retry migration. Repeat on a second signed-in device.
+
+## Guest score entry and review
+
+- On iOS Safari and Android Chrome, type a negative score with the keyboard open and the cursor inside the number. Have another Player score and wait for polling. Verify totals update while the same field, draft, sign, cursor and keyboard remain. Repeat with the sign toggle and quick adjustments.
+- With a guest draft open, advance the round and change the Primary tracker. Submit normally and verify it uses the current round/tracker. Simulate a failed request and retry; the draft survives failure and clears only on success. Type a new draft during a slow request and verify the new text remains.
+- In native Score view, submit multiple pending scores for one Player, then repeat for a Team. Verify the count pill sits beside the name, opens only for the Host, and reflects arrivals, revisions, approvals and denials. Check each entry's signed value, tracker, round, and original value for corrections.
+- Keep the review sheet open across approvals and denials while more entries remain. Revise +5 to +7 from a guest and verify the visible entry is replaced and an outdated decision cannot approve the new value. Verify the pill and sheet disappear when the last entry is resolved. Repeat with a Direct game, including a correction to a Host-entered score that requires approval.

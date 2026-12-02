@@ -5,11 +5,11 @@
     "scheme": "tallywise",
     "version": "0.1.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": { "supportsTablet": true, "bundleIdentifier": "app.tallywise.mobile" },
     "android": {
       "package": "app.tallywise.mobile",
-      "adaptiveIcon": { "backgroundColor": "#F4F1E9" },
+      "adaptiveIcon": { "backgroundColor": "#F6FFF7" },
       "intentFilters": [
         {
           "action": "VIEW",

@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
+import { cssVariablesFor } from './theme-variables';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'VITE_');
@@ -7,6 +8,16 @@ export default defineConfig(({ mode }) => {
     plugins: [
       {
         name: 'tallywise-app-associations',
+        transformIndexHtml() {
+          return [
+            {
+              tag: 'style',
+              attrs: { id: 'tallywise-theme-tokens' },
+              children: `:root{${cssVariablesFor('light')}}@media(prefers-color-scheme:dark){:root{${cssVariablesFor('dark')}}}`,
+              injectTo: 'head',
+            },
+          ];
+        },
         generateBundle() {
           if (env.VITE_IOS_TEAM_ID) {
             if (!/^[A-Z0-9]{10}$/.test(env.VITE_IOS_TEAM_ID))

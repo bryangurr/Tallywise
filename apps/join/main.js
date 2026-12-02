@@ -1,8 +1,11 @@
+import './theme.js';
+import { updateGameView } from './live-view.js';
 import { createClient } from '@supabase/supabase-js';
 import { scoreHistory } from '@tallywise/domain/history';
 import { installKeyboardVisibility } from './keyboard.js';
 import {
   browserRows,
+  canBrowserDraftScore,
   canBrowserScore,
   cleanInvitationCode,
   createParticipantApi,
@@ -20,6 +23,8 @@ const state = { mode: 'loading', tab: 'score', error: '', game: null, invitation
 let api;
 let identityId = '';
 let pollTimer;
+const draftVersions = new WeakMap();
+const submitting = new Set();
 
 function escapeHtml(value) {
   return String(value ?? '').replace(
@@ -124,13 +129,20 @@ function renderGame() {
       : '';
     content = `<section class="card"><h2>Score history</h2>${history.groups.some((group) => group.rowCount) ? `<div class="history-grid" style="--history-columns:${subjects.length}">${sections}<div class="history-row"><strong>Current total</strong></div>${totalRow}</div>` : '<p class="muted">No scores yet.</p>'}${pendingRows}</section>`;
   } else {
-    content = rows
+    const submitLabel = game.reconciling
+      ? 'Waiting for the host'
+      : game.paused
+        ? 'Scoring is paused'
+        : 'Submit score';
+    content = (game.settings.gameType === 'team' ? game.teams : game.players)
+      .map((subject) => rows.find((row) => row.id === subject.id))
       .map((row) => {
-        const canScore = canBrowserScore(game, identityId, row.id);
+        const canDraft = canBrowserDraftScore(game, identityId, row.id);
+        const canSubmit = !game.paused && !game.reconciling;
         const pending = game.scores.some(
           (score) => score.subjectId === row.id && score.status === 'pending',
         );
-        return `<section class="card score-row"><div class="between"><h2>${escapeHtml(row.name)}</h2><strong class="total">${row.total}</strong></div>${pending ? '<p class="pending">Score awaiting host approval</p>' : ''}${canScore ? `<form class="score-form" data-subject="${escapeHtml(row.id)}"><label>Score change<input name="value" inputmode="numeric" pattern="-?[0-9]+" required placeholder="e.g. 5 or -2"></label><button type="button" data-sign class="sign-control">+ Positive</button><div class="quick-adjustments">${[-10, -5, -1, 1, 5, 10].map((change) => `<button type="button" data-adjust="${change}" class="${change < 0 ? 'negative' : ''}">${change > 0 ? '+' : ''}${change}</button>`).join('')}</div><button type="submit">Submit score</button></form>` : ''}</section>`;
+        return `<section class="card score-row" data-subject="${escapeHtml(row.id)}"><div class="between"><h2>${escapeHtml(row.name)}</h2><strong class="total">${row.total}</strong></div>${pending ? '<p class="pending">Score awaiting host approval</p>' : ''}${canDraft ? `<form class="score-form" data-subject="${escapeHtml(row.id)}"><label>Score change<input name="value" inputmode="numeric" pattern="-?[0-9]+" required placeholder="e.g. 5 or -2"></label><button type="button" data-sign class="sign-control">+ Positive</button><div class="quick-adjustments">${[-10, -5, -1, 1, 5, 10].map((change) => `<button type="button" data-adjust="${change}" class="${change < 0 ? 'negative' : ''}">${change > 0 ? '+' : ''}${change}</button>`).join('')}</div><button type="submit"${canSubmit ? '' : ' disabled'}>${submitLabel}</button></form>` : ''}</section>`;
       })
       .join('');
     const pending = game.scores.filter((score) => score.status === 'pending');
@@ -149,7 +161,11 @@ function renderGame() {
   const canRename = Boolean(
     member?.playerId && game.settings.allowSelfNaming && game.lifecycle === 'active',
   );
-  root.innerHTML = `<div class="game-heading"><p class="eyebrow">${escapeHtml(game.name)}</p><button class="text-button" data-action="leave">Leave game</button></div><nav class="tabs" aria-label="Game views"><button data-tab="score" class="${state.tab === 'score' ? 'selected' : ''}">Score</button><button data-tab="history" class="${history ? 'selected' : ''}">History</button><button data-tab="podium" class="${podium ? 'selected' : ''}">Leaderboard</button></nav><p class="error" role="alert">${escapeHtml(state.error)}</p>${content}${canRename ? `<section class="card"><form id="rename-form"><label>Change your name<input name="name" maxlength="80" required value="${escapeHtml(game.players.find((item) => item.id === member.playerId)?.name || '')}"></label><button type="submit">Save name</button></form></section>` : ''}<p class="footnote">No account needed to join.</p>`;
+  updateGameView(
+    root,
+    `<div class="game-heading"><p class="eyebrow">${escapeHtml(game.name)}</p><button class="text-button" data-action="leave">Leave game</button></div><nav class="tabs" aria-label="Game views"><button data-tab="score" class="${state.tab === 'score' ? 'selected' : ''}">Score</button><button data-tab="history" class="${history ? 'selected' : ''}">History</button><button data-tab="podium" class="${podium ? 'selected' : ''}">Leaderboard</button></nav><p class="error" role="alert">${escapeHtml(state.error)}</p>${content}${canRename ? `<section class="card"><form id="rename-form"><label>Change your name<input name="name" maxlength="80" required value="${escapeHtml(game.players.find((item) => item.id === member.playerId)?.name || '')}"></label><button type="submit">Save name</button></form></section>` : ''}<p class="footnote">No account needed to join.</p>`,
+  );
+  root.querySelectorAll('.score-form input').forEach(updateScoreSign);
 }
 
 async function refreshStatus() {
@@ -233,14 +249,18 @@ root.addEventListener('click', async (event) => {
     render();
   }
 });
-root.addEventListener('input', (event) => {
-  const input = event.target;
-  if (input.name !== 'value') return;
+function updateScoreSign(input) {
   const signControl = input.closest('form')?.querySelector('[data-sign]');
   if (!signControl) return;
   const negative = input.value.startsWith('-');
   signControl.classList.toggle('negative', negative);
   signControl.textContent = negative ? '− Negative' : '+ Positive';
+}
+root.addEventListener('input', (event) => {
+  const input = event.target;
+  if (input.name !== 'value') return;
+  draftVersions.set(input, (draftVersions.get(input) ?? 0) + 1);
+  updateScoreSign(input);
 });
 root.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -283,14 +303,29 @@ root.addEventListener('submit', async (event) => {
       return;
     }
     if (form.matches('.score-form')) {
-      const value = Number(new FormData(form).get('value'));
+      const subjectId = form.dataset.subject;
+      if (submitting.has(subjectId) || !canBrowserScore(state.game, identityId, subjectId)) return;
+      const input = form.elements.namedItem('value');
+      const version = draftVersions.get(input) ?? 0;
+      const value = Number(input.value);
       if (!Number.isInteger(value)) throw new Error('Enter a whole number.');
-      state.game = await api.mutate(state.game, {
-        type: 'score',
-        subjectId: form.dataset.subject,
-        trackerId: state.game.settings.primaryTrackerId,
-        value,
-      });
+      submitting.add(subjectId);
+      try {
+        state.game = await api.mutate(state.game, {
+          type: 'score',
+          subjectId,
+          // Older servers use the last known tracker and ignore the new option.
+          trackerId: state.game.settings.primaryTrackerId,
+          usePrimaryTracker: true,
+          value,
+        });
+        if ((draftVersions.get(input) ?? 0) === version) {
+          input.value = '';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      } finally {
+        submitting.delete(subjectId);
+      }
       state.error = '';
       render();
     }

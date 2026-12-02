@@ -56,7 +56,11 @@ export function createParticipantApi(client, deviceId = crypto.randomUUID()) {
 }
 
 export function canBrowserScore(game, identityId, subjectId) {
-  if (game.lifecycle !== 'active' || game.paused || game.reconciling) return false;
+  return !game.paused && !game.reconciling && canBrowserDraftScore(game, identityId, subjectId);
+}
+
+export function canBrowserDraftScore(game, identityId, subjectId) {
+  if (game.lifecycle !== 'active') return false;
   if (identityId === game.hostId) return true;
   if (game.settings.scoringMode === 'host_only') return false;
   const member = game.members.find((item) => item.identityId === identityId);

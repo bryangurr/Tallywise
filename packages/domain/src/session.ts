@@ -110,7 +110,11 @@ export function canRead(game: Game, identityId: string) {
 }
 export function applyOperation(input: Game, actor: Actor, raw: unknown): Game {
   const operation = operationSchema.parse(raw);
-  const command = operation.command;
+  const submitted = operation.command;
+  const command =
+    submitted.type === 'score' && submitted.usePrimaryTracker
+      ? { ...submitted, trackerId: input.settings.primaryTrackerId }
+      : submitted;
   ensure(
     command.type === 'join' || canRead(input, actor.identityId),
     'forbidden',

@@ -1,4 +1,11 @@
-import { createContext, useContext, useEffect, useState, type PropsWithChildren } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type PropsWithChildren,
+} from 'react';
 import { Alert, AppState } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import type { Game } from '@tallywise/domain';
@@ -6,13 +13,17 @@ import type { Preset } from '@tallywise/client';
 import { openRuntime, type Runtime } from './runtime';
 import { message } from './ui';
 import { latestAppError, updateAppErrors } from './app-errors';
+import { createAccountRestore } from './account-restore';
 
 export type AppTab = 'home' | 'presets' | 'join' | 'account';
 
 type AppStateValue = {
   runtime: Runtime | null;
   error: string | null;
+  accountSyncFailed: (detail: string) => void;
   accountSyncRecovered: () => void;
+  canRetryAccountSync: boolean;
+  retryAccountSync: () => void;
   setError: (error: string | null) => void;
   gameId: string | null;
   setGameId: (id: string | null) => void;
@@ -40,7 +51,13 @@ export function AppStateProvider({ children }: PropsWithChildren) {
   const error = latestAppError(appErrors);
   const setError = (next: string | null, operation = 'app') =>
     setAppErrors((errors) => updateAppErrors(errors, operation, next));
+  const accountSyncFailed = (detail: string) => setError(detail, 'account-restore');
   const accountSyncRecovered = () => setError(null, 'account-restore');
+  const accountRestore = useRef<ReturnType<typeof createAccountRestore> | null>(null);
+  const canRetryAccountSync = appErrors.some((error) => error.operation === 'account-restore');
+  const retryAccountSync = () => {
+    void accountRestore.current?.run();
+  };
   const [gameId, setGameId] = useState<string | null>(null);
   const [pendingShareGameId, setPendingShareGameId] = useState<string | null>(null);
   const [setup, setSetup] = useState(false);
@@ -115,28 +132,36 @@ export function AppStateProvider({ children }: PropsWithChildren) {
         void retry();
       }
     });
+    const restore = createAccountRestore(
+      async () => {
+        authorized = false;
+        const { data, error } = await runtime.client!.auth.getSession();
+        if (error) throw error;
+        if (!data.session) return;
+        if (data.session.user.is_anonymous) await runtime.restoreCloud();
+        else await runtime.finishAccountMerge();
+        authorized = true;
+      },
+      () => {
+        setError(null, 'account-restore');
+        void retry();
+      },
+      (error) => setError(message(error), 'account-restore'),
+    );
+    accountRestore.current = restore;
     const lifecycle = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && authorized && !timer) {
+      if (state !== 'active') return;
+      if (!authorized) void restore.run();
+      else if (!timer) {
         retryCount = 0;
         void retry();
       }
     });
-    void runtime.client.auth
-      .getSession()
-      .then(async ({ data }) => {
-        if (!data.session) {
-          setError(null, 'account-restore');
-          return;
-        }
-        if (data.session.user.is_anonymous) await runtime.restoreCloud();
-        else await runtime.finishAccountMerge();
-        setError(null, 'account-restore');
-        authorized = true;
-        await retry();
-      })
-      .catch((error) => setError(message(error), 'account-restore'));
+    void restore.run();
     return () => {
       cancelled = true;
+      restore.stop();
+      accountRestore.current = null;
       if (timer) clearTimeout(timer);
       unsubscribe();
       lifecycle.remove();
@@ -155,7 +180,10 @@ export function AppStateProvider({ children }: PropsWithChildren) {
       value={{
         runtime,
         error,
+        accountSyncFailed,
         accountSyncRecovered,
+        canRetryAccountSync,
+        retryAccountSync,
         setError,
         gameId,
         setGameId,

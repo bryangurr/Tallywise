@@ -1,0 +1,237 @@
+<div id="tallywise-palette-preview" class="palette-preview" data-palette="sherbet" aria-label="Tallywise palette preview">
+  <style>
+    #tallywise-palette-preview {
+      --canvas: light-dark(#fff8f0, #261f2c);
+      --surface: light-dark(#ffffff, #342b3b);
+      --ink: light-dark(#35234a, #fff2ff);
+      --muted: light-dark(#766980, #d0c1d7);
+      --line: light-dark(#eadfee, #51445b);
+      --primary: #6c4ce3;
+      --primary-ink: #ffffff;
+      --highlight: #ffd166;
+      --highlight-ink: #35234a;
+      --tint-a: #eee8ff;
+      --tint-b: #ffe7e3;
+      --tint-c: #dff7ef;
+      color-scheme: light dark;
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    #tallywise-palette-preview[data-palette="garden"] {
+      --canvas: light-dark(#f6fff7, #1d2925);
+      --surface: light-dark(#ffffff, #293831);
+      --ink: light-dark(#203b35, #effff5);
+      --muted: light-dark(#59736b, #bdd2c8);
+      --line: light-dark(#d8e9dc, #43584c);
+      --primary: #13a885;
+      --primary-ink: #ffffff;
+      --highlight: #ffca3a;
+      --highlight-ink: #203b35;
+      --tint-a: #d9f5eb;
+      --tint-b: #ffe3ee;
+      --tint-c: #e8e1ff;
+    }
+    #tallywise-palette-preview[data-palette="sunset"] {
+      --canvas: light-dark(#fff5f1, #2b2026);
+      --surface: light-dark(#ffffff, #392b32);
+      --ink: light-dark(#3c2d48, #fff1f4);
+      --muted: light-dark(#796573, #d2c0cb);
+      --line: light-dark(#f0dedd, #59434c);
+      --primary: #f05d5e;
+      --primary-ink: #ffffff;
+      --highlight: #ffc857;
+      --highlight-ink: #3c2d48;
+      --tint-a: #ffe1df;
+      --tint-b: #deebff;
+      --tint-c: #e4f4df;
+    }
+    #tallywise-palette-preview * { box-sizing: border-box; }
+    #tallywise-palette-preview .palette-picker {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin: 0 0 16px;
+    }
+    #tallywise-palette-preview .palette-choice {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 42px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 7px 12px;
+      background: var(--surface);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.2;
+      cursor: pointer;
+    }
+    #tallywise-palette-preview .palette-choice[aria-pressed="true"] {
+      border-color: var(--primary);
+      background: var(--primary);
+      color: var(--primary-ink);
+    }
+    #tallywise-palette-preview .dots { display: inline-flex; gap: 3px; }
+    #tallywise-palette-preview .dots i {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: block;
+    }
+    #tallywise-palette-preview .phone {
+      width: min(100%, 410px);
+      margin: auto;
+      border: 1px solid var(--line);
+      border-radius: 28px;
+      padding: 22px;
+      background: var(--canvas);
+      transition: background-color 180ms ease, color 180ms ease;
+    }
+    #tallywise-palette-preview .topline,
+    #tallywise-palette-preview .player,
+    #tallywise-palette-preview .score-total {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    #tallywise-palette-preview .brand { font-size: 20px; font-weight: 750; letter-spacing: -0.6px; }
+    #tallywise-palette-preview .people { color: var(--muted); font-size: 13px; }
+    #tallywise-palette-preview h2 {
+      margin: 28px 0 14px;
+      font-size: 26px;
+      line-height: 1.12;
+      letter-spacing: -0.8px;
+    }
+    #tallywise-palette-preview .round {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      border-radius: 999px;
+      padding: 10px 16px;
+      background: var(--highlight);
+      color: var(--highlight-ink);
+      font-size: 14px;
+      font-weight: 700;
+    }
+    #tallywise-palette-preview .leaderboard {
+      display: grid;
+      gap: 8px;
+      margin: 18px 0 14px;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 19px;
+      background: var(--surface);
+    }
+    #tallywise-palette-preview .player { min-height: 48px; padding: 5px 8px; border-radius: 13px; font-weight: 650; }
+    #tallywise-palette-preview .player:nth-child(1) { background: var(--tint-a); }
+    #tallywise-palette-preview .player:nth-child(2) { background: var(--tint-b); }
+    #tallywise-palette-preview .player:nth-child(3) { background: var(--tint-c); }
+    #tallywise-palette-preview .name { display: flex; align-items: center; gap: 10px; }
+    #tallywise-palette-preview .avatar {
+      display: grid;
+      place-items: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--primary);
+      color: var(--primary-ink);
+      font-size: 13px;
+      font-weight: 750;
+    }
+    #tallywise-palette-preview .player:nth-child(2) .avatar { background: #ff6b6b; }
+    #tallywise-palette-preview[data-palette="garden"] .player:nth-child(2) .avatar { background: #ff6f91; }
+    #tallywise-palette-preview[data-palette="sunset"] .player:nth-child(2) .avatar { background: #5b8def; }
+    #tallywise-palette-preview .points { font-variant-numeric: tabular-nums; }
+    #tallywise-palette-preview .score-total {
+      margin: 14px 0;
+      border-radius: 18px;
+      padding: 15px 17px;
+      background: var(--highlight);
+      color: var(--highlight-ink);
+    }
+    #tallywise-palette-preview .score-label { font-size: 13px; font-weight: 650; }
+    #tallywise-palette-preview .total { font-size: 32px; line-height: 1; font-weight: 800; letter-spacing: -1px; }
+    #tallywise-palette-preview .add-score {
+      width: 100%;
+      min-height: 50px;
+      border: 0;
+      border-radius: 15px;
+      margin-top: 3px;
+      background: var(--primary);
+      color: var(--primary-ink);
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    #tallywise-palette-preview .selected-name {
+      margin: 12px 0 0;
+      color: var(--muted);
+      text-align: center;
+      font-size: 12px;
+    }
+    @media (max-width: 420px) {
+      #tallywise-palette-preview .palette-picker { gap: 6px; }
+      #tallywise-palette-preview .palette-choice { flex: 1 1 auto; padding-inline: 9px; font-size: 12px; }
+      #tallywise-palette-preview .phone { padding: 18px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #tallywise-palette-preview .phone { transition: none; }
+    }
+  </style>
+
+  <div class="palette-picker" role="group" aria-label="Choose a color palette">
+    <button class="palette-choice" type="button" data-pick="sherbet" aria-pressed="true">
+      <span class="dots" aria-hidden="true"><i style="background:#6c4ce3"></i><i style="background:#ffd166"></i><i style="background:#ff6b6b"></i></span>
+      Sherbet Arcade
+    </button>
+    <button class="palette-choice" type="button" data-pick="garden" aria-pressed="false">
+      <span class="dots" aria-hidden="true"><i style="background:#13a885"></i><i style="background:#ffca3a"></i><i style="background:#ff6f91"></i></span>
+      Confetti Garden
+    </button>
+    <button class="palette-choice" type="button" data-pick="sunset" aria-pressed="false">
+      <span class="dots" aria-hidden="true"><i style="background:#f05d5e"></i><i style="background:#ffc857"></i><i style="background:#5b8def"></i></span>
+      Sunset Scoreboard
+    </button>
+  </div>
+
+  <section class="phone" aria-label="Tallywise game night screen">
+    <div class="topline"><span class="brand">Tallywise ✦</span><span class="people">♙ 3 players</span></div>
+    <h2>Friday Game Night</h2>
+    <span class="round">✦ &nbsp; Round 4</span>
+    <div class="leaderboard" aria-label="Scores">
+      <div class="player"><span class="name"><span class="avatar">A</span>Avery</span><span class="points">42</span></div>
+      <div class="player"><span class="name"><span class="avatar">S</span>Sam</span><span class="points">37</span></div>
+      <div class="player"><span class="name"><span class="avatar">J</span>Jordan</span><span class="points">29</span></div>
+    </div>
+    <div class="score-total"><span class="score-label">🏆 &nbsp; Total Score</span><strong class="total">108</strong></div>
+    <button class="add-score" type="button">＋ &nbsp; Add score</button>
+    <p class="selected-name" aria-live="polite">Sherbet Arcade</p>
+  </section>
+
+  <script>
+    (() => {
+      const root = document.getElementById('tallywise-palette-preview');
+      const buttons = root.querySelectorAll('[data-pick]');
+      const name = root.querySelector('.selected-name');
+      const labels = {
+        sherbet: 'Sherbet Arcade',
+        garden: 'Confetti Garden',
+        sunset: 'Sunset Scoreboard'
+      };
+      buttons.forEach((button) => {
+        button.addEventListener('click', () => {
+          const palette = button.dataset.pick;
+          root.dataset.palette = palette;
+          buttons.forEach((choice) => {
+            choice.setAttribute('aria-pressed', String(choice === button));
+          });
+          name.textContent = labels[palette];
+        });
+      });
+    })();
+  </script>
+</div>

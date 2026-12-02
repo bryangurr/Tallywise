@@ -75,7 +75,7 @@ export function GameScreen({
   const [settingsTab, setSettingsTab] = useState<'people' | 'rules' | 'adjustments'>('people');
   const [podiumOpen, setPodiumOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [reviewScore, setReviewScore] = useState<string | null>(null);
+  const [reviewSubject, setReviewSubject] = useState<string | null>(null);
   const [scoreDetail, setScoreDetail] = useState<Score | null>(null);
   const [finishOpen, setFinishOpen] = useState(false);
   const [joinBanner, setJoinBanner] = useState<string | null>(null);
@@ -225,9 +225,9 @@ export function GameScreen({
   async function advance() {
     const missing = missingRoundScores(game);
     if (game.scores.some((score) => score.round === round?.number && score.status === 'pending')) {
-      setReviewScore(
+      setReviewSubject(
         game.scores.find((score) => score.round === round?.number && score.status === 'pending')!
-          .id,
+          .subjectId,
       );
       return;
     }
@@ -390,7 +390,7 @@ export function GameScreen({
                         {
                           padding: 10,
                           borderRadius: 12,
-                          backgroundColor: settingsTab === key ? colors.green : colors.white,
+                          backgroundColor: settingsTab === key ? colors.soft : colors.white,
                         },
                       ]}
                     >
@@ -469,10 +469,7 @@ export function GameScreen({
               accessibilityLabel="My Games"
               onPress={onBack}
               hitSlop={10}
-              style={({ pressed }) => [
-                gameHeaderLayout.back,
-                { opacity: pressed ? 0.65 : 1 },
-              ]}
+              style={({ pressed }) => [gameHeaderLayout.back, { opacity: pressed ? 0.65 : 1 }]}
             >
               <Text style={{ color: colors.ink, fontSize: 15, fontWeight: '600' }}>‹ My Games</Text>
             </Pressable>
@@ -519,7 +516,7 @@ export function GameScreen({
             </View>
           </View>
           {!online && (
-            <Card style={{ backgroundColor: '#F5DFC3' }}>
+            <Card style={{ backgroundColor: colors.warningFill }}>
               <Text style={styles.body}>{host ? 'Offline? Keep playing.' : 'You’re offline.'}</Text>
               <Text style={styles.muted}>
                 {host
@@ -569,7 +566,7 @@ export function GameScreen({
             />
           )}
           {joinBanner && (
-            <Card style={{ backgroundColor: colors.green }}>
+            <Card style={{ backgroundColor: colors.accentSoft }}>
               <View style={styles.between}>
                 <Pressable
                   onPress={() => {
@@ -589,7 +586,7 @@ export function GameScreen({
             </Card>
           )}
           {game.lifecycle === 'confirmed' && confirmed && (
-            <Card style={{ backgroundColor: colors.green }}>
+            <Card style={{ backgroundColor: colors.accentSoft }}>
               <Text style={styles.label}>Result confirmed</Text>
               <Text style={styles.heading}>
                 {confirmed.winners.length
@@ -610,7 +607,7 @@ export function GameScreen({
           <View
             style={[
               styles.row,
-              { alignSelf: 'center', backgroundColor: colors.green, borderRadius: 100, padding: 4 },
+              { alignSelf: 'center', backgroundColor: colors.soft, borderRadius: 100, padding: 4 },
             ]}
           >
             {(['scores', 'history'] as const).map((value) => (
@@ -623,11 +620,14 @@ export function GameScreen({
                   borderRadius: 100,
                   paddingHorizontal: 24,
                   paddingVertical: 10,
-                  backgroundColor: tab === value ? colors.ink : 'transparent',
+                  backgroundColor: tab === value ? colors.primary : 'transparent',
                 }}
               >
                 <Text
-                  style={{ color: tab === value ? colors.white : colors.ink, fontWeight: '600' }}
+                  style={{
+                    color: tab === value ? colors.primaryText : colors.ink,
+                    fontWeight: '600',
+                  }}
                 >
                   {value === 'scores' ? 'Score' : 'History'}
                 </Text>
@@ -651,7 +651,7 @@ export function GameScreen({
                     identityId={runtime.sessions.actor.identityId}
                     pending={pending}
                     canScore={canAddScoreFor(game, runtime.sessions.actor.identityId, subject.id)}
-                    onReview={() => setReviewScore(pending[0]!.id)}
+                    onReview={() => setReviewSubject(subject.id)}
                     onScore={() => setEditing({ subjectId: subject.id })}
                     onQuickScore={(value) =>
                       run(() =>
@@ -757,7 +757,7 @@ export function GameScreen({
               game={game}
               host={host}
               identityId={runtime.sessions.actor.identityId}
-              onReviewScore={(score) => setReviewScore(score.id)}
+              onReviewScore={(score) => setReviewSubject(score.subjectId)}
               onInspect={(score) => setScoreDetail(score)}
               onEdit={(subjectId, score, roundNumber) =>
                 setEditing({ subjectId, score, roundNumber })
@@ -816,17 +816,12 @@ export function GameScreen({
           }
         />
       )}
-      {reviewScore && (
+      {host && reviewSubject && (
         <PendingScoreSheet
           game={game}
-          scoreId={reviewScore}
-          onClose={() => setReviewScore(null)}
-          onDecision={(scoreId, approve) =>
-            run(async () => {
-              await dispatch({ type: 'review', scoreId, approve });
-              setReviewScore(null);
-            })
-          }
+          subjectId={reviewSubject}
+          onClose={() => setReviewSubject(null)}
+          onDecision={(scoreId, approve) => dispatch({ type: 'review', scoreId, approve })}
         />
       )}
       {scoreDetail && (
@@ -910,7 +905,7 @@ function Podium({ rows, onClose }: { rows: ReturnType<typeof leaderboard>; onClo
                   backgroundColor: row.color
                     ? scoreCardBackground(row.color)
                     : index === 0
-                      ? colors.green
+                      ? colors.accentSoft
                       : colors.white,
                 }}
               >
@@ -1062,21 +1057,37 @@ function PendingReviews({
 
 function PendingScoreSheet({
   game,
-  scoreId,
+  subjectId,
   onClose,
   onDecision,
 }: {
   game: Game;
-  scoreId: string;
+  subjectId: string;
   onClose: () => void;
-  onDecision: (scoreId: string, approve: boolean) => void;
+  onDecision: (scoreId: string, approve: boolean) => Promise<void>;
 }) {
-  const score = game.scores.find((item) => item.id === scoreId);
-  if (!score) return null;
-  const original = game.scores.find((item) => item.id === score.replacesId);
+  const scores = game.scores.filter(
+    (score) => score.subjectId === subjectId && score.status === 'pending',
+  );
+  const [busy, setBusy] = useState(false);
+  const [decisionError, setDecisionError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!scores.length) onClose();
+  }, [scores.length, onClose]);
+  async function decide(scoreId: string, approve: boolean) {
+    setBusy(true);
+    setDecisionError(null);
+    try {
+      await onDecision(scoreId, approve);
+    } catch (error) {
+      setDecisionError(message(error));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <Modal transparent animationType="slide" onRequestClose={onClose}>
-      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0006' }}>
+      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.overlay }}>
         <SafeAreaView
           style={[
             styles.page,
@@ -1085,20 +1096,40 @@ function PendingScoreSheet({
         >
           <SheetHandle onDismiss={onClose} />
           <ScrollView contentContainerStyle={styles.content}>
-            <SheetHeader title="Pending score" onClose={onClose} onDone={onClose} />
+            <SheetHeader title="Pending scores" onClose={onClose} onDone={onClose} />
+            <ErrorText error={decisionError} />
             <Text style={styles.heading}>
-              {subjects(game).find((item) => item.id === score.subjectId)?.name}
+              {subjects(game).find((item) => item.id === subjectId)?.name}
             </Text>
-            {original && <CorrectedScoreCard original={original} current={score} />}
-            <Text style={styles.body}>
-              {score.value >= 0 ? '+' : ''}
-              {score.value}
-              {score.round ? ` · Round ${score.round}` : ''}
-            </Text>
-            <View style={styles.row}>
-              <Button title="Approve" onPress={() => onDecision(score.id, true)} />
-              <Button title="Reject" secondary onPress={() => onDecision(score.id, false)} />
-            </View>
+            {scores.map((score) => {
+              const original = game.scores.find((item) => item.id === score.replacesId);
+              return (
+                <Card key={score.id}>
+                  {original && <CorrectedScoreCard original={original} current={score} />}
+                  <Text style={styles.body}>
+                    {score.value >= 0 ? '+' : ''}
+                    {score.value}
+                    {score.round ? ` · Round ${score.round}` : ''}
+                  </Text>
+                  <Text style={styles.muted}>
+                    {game.trackers.find((item) => item.id === score.trackerId)?.name}
+                  </Text>
+                  <View style={styles.row}>
+                    <Button
+                      title="Approve"
+                      disabled={busy}
+                      onPress={() => decide(score.id, true)}
+                    />
+                    <Button
+                      title="Deny"
+                      secondary
+                      disabled={busy}
+                      onPress={() => decide(score.id, false)}
+                    />
+                  </View>
+                </Card>
+              );
+            })}
           </ScrollView>
         </SafeAreaView>
       </View>
@@ -1135,7 +1166,7 @@ function ScoreDetailSheet({
   const original = game.scores.find((item) => item.id === score.replacesId);
   return (
     <Modal transparent animationType="slide" onRequestClose={onClose}>
-      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0006' }}>
+      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.overlay }}>
         <SafeAreaView
           style={[
             styles.page,
@@ -1308,7 +1339,7 @@ function HistoryGrid({
                           borderRadius: 18,
                           alignItems: 'center',
                           justifyContent: 'center',
-                          backgroundColor: colors.green,
+                          backgroundColor: colors.soft,
                         }}
                       >
                         <Text style={[styles.heading, { lineHeight: 28 }]}>+</Text>
@@ -1474,9 +1505,7 @@ function ScoreCard({
     (isTeam
       ? memberBelongsToTeam
       : Boolean(game.settings.allowSelfNaming && member?.playerId === subject.id));
-  const mayChangeColor =
-    host ||
-    (isTeam ? memberBelongsToTeam : member?.playerId === subject.id);
+  const mayChangeColor = host || (isTeam ? memberBelongsToTeam : member?.playerId === subject.id);
   const currentColor = isTeam
     ? (game.teams.find((item) => item.id === subject.id)?.color ?? null)
     : (player?.color ?? null);
@@ -1484,16 +1513,39 @@ function ScoreCard({
 
   return (
     <Card style={{ backgroundColor: scoreCardBackground(currentColor) }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={flipLabel}
-        onPress={() => setFlipped((value) => !value)}
-      >
-        <View style={[styles.between, { minHeight: 48 }]}>
-          <Text style={styles.heading}>{subject.name}</Text>
-          <Text style={{ fontSize: 38, fontWeight: '700', color: colors.ink }}>{total}</Text>
+      <View style={[styles.between, { minHeight: 48 }]}>
+        <View style={[styles.row, { flex: 1 }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={flipLabel}
+            onPress={() => setFlipped((value) => !value)}
+          >
+            <Text style={styles.heading}>{subject.name}</Text>
+          </Pressable>
+          {pending.length > 0 &&
+            (host ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Review ${pending.length} pending scores for ${subject.name}`}
+                onPress={onReview}
+                style={styles.pendingScorePill}
+              >
+                <Text style={[styles.body, styles.pendingScorePillText]}>
+                  {pending.length} pending
+                </Text>
+              </Pressable>
+            ) : (
+              <Text style={[styles.muted, { color: colors.ink }]}>{pending.length} pending</Text>
+            ))}
         </View>
-      </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={flipLabel}
+          onPress={() => setFlipped((value) => !value)}
+        >
+          <Text style={{ fontSize: 38, fontWeight: '700', color: colors.ink }}>{total}</Text>
+        </Pressable>
+      </View>
       {flipped ? (
         <>
           {mayRename ? (
@@ -1506,11 +1558,7 @@ function ScoreCard({
               <Button
                 title="Save name"
                 secondary
-                onPress={() =>
-                  onDispatch(
-                    managedSubjectCommand(managedSubject, { name }),
-                  )
-                }
+                onPress={() => onDispatch(managedSubjectCommand(managedSubject, { name }))}
               />
             </>
           ) : (
@@ -1530,9 +1578,7 @@ function ScoreCard({
                   accessibilityRole="button"
                   accessibilityLabel="Use neutral card color"
                   accessibilityState={{ selected: currentColor === null }}
-                  onPress={() =>
-                    onDispatch(managedSubjectCommand(managedSubject, { color: null }))
-                  }
+                  onPress={() => onDispatch(managedSubjectCommand(managedSubject, { color: null }))}
                   style={{
                     width: 38,
                     height: 38,
@@ -1548,9 +1594,7 @@ function ScoreCard({
                     accessibilityRole="button"
                     accessibilityLabel={`Set card color to ${color}`}
                     accessibilityState={{ selected: currentColor === color }}
-                    onPress={() =>
-                      onDispatch(managedSubjectCommand(managedSubject, { color }))
-                    }
+                    onPress={() => onDispatch(managedSubjectCommand(managedSubject, { color }))}
                     style={{
                       width: 38,
                       height: 38,
@@ -1597,13 +1641,6 @@ function ScoreCard({
           )}
         </>
       ) : null}
-      {pending.length > 0 && (
-        <Pressable accessibilityRole="button" onPress={onReview}>
-          <Text style={styles.label}>
-            {pending.length} pending {pending.length === 1 ? 'score' : 'scores'} · tap to review
-          </Text>
-        </Pressable>
-      )}
       {canScore && (
         <View style={styles.row}>
           {([-1, 1] as const).map((change) => (
@@ -1620,12 +1657,12 @@ function ScoreCard({
                 justifyContent: 'center',
                 backgroundColor: colors.white,
                 borderWidth: 1,
-                borderColor: change < 0 ? colors.red : colors.line,
+                borderColor: change < 0 ? colors.danger : colors.line,
               }}
             >
               <Text
                 style={{
-                  color: change < 0 ? colors.red : colors.ink,
+                  color: colors.ink,
                   fontWeight: '600',
                 }}
               >
@@ -1728,12 +1765,10 @@ function ScoreEditor({
                 borderRadius: 14,
                 alignItems: 'center',
                 justifyContent: 'center',
-                backgroundColor: value.startsWith('-') ? colors.red : colors.green,
+                backgroundColor: value.startsWith('-') ? colors.red : colors.accentSoft,
               }}
             >
-              <Text
-                style={[styles.body, { color: value.startsWith('-') ? colors.white : colors.ink }]}
-              >
+              <Text style={[styles.body, { color: colors.ink }]}>
                 {value.startsWith('-') ? '− Negative' : '+ Positive'}
               </Text>
             </Pressable>
@@ -1759,12 +1794,12 @@ function ScoreEditor({
                       justifyContent: 'center',
                       backgroundColor: colors.white,
                       borderWidth: 1,
-                      borderColor: change < 0 ? colors.red : colors.line,
+                      borderColor: change < 0 ? colors.danger : colors.line,
                     }}
                   >
                     <Text
                       style={{
-                        color: change < 0 ? colors.red : colors.ink,
+                        color: colors.ink,
                         fontWeight: '600',
                       }}
                     >

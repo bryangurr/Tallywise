@@ -9,64 +9,103 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useColorScheme,
   View,
   type TextInputProps,
   type ViewStyle,
 } from 'react-native';
+import { themes, type ThemeMode } from '@tallywise/theme';
+import { setThemeMode } from './theme';
 
-export const colors = {
-  ink: '#203C35',
-  muted: '#6D7A72',
-  paper: '#F4F1E9',
-  white: '#FFFEFA',
-  line: '#DDDCD1',
-  accent: '#E9A370',
-  green: '#DDE9DF',
-  red: '#AA4539',
-};
-export const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: colors.paper },
-  content: { padding: 22, gap: 18, paddingBottom: 40 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
-  between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  title: { fontSize: 36, fontWeight: '700', letterSpacing: -1.5, color: colors.ink },
-  heading: { fontSize: 22, fontWeight: '700', letterSpacing: -0.5, color: colors.ink },
-  body: { fontSize: 16, color: colors.ink, lineHeight: 23 },
-  muted: { fontSize: 14, color: colors.muted, lineHeight: 21 },
-  label: {
-    fontSize: 12,
-    letterSpacing: 1.4,
-    fontWeight: '700',
-    color: colors.muted,
-    textTransform: 'uppercase',
-  },
-  card: {
-    backgroundColor: colors.white,
-    borderRadius: 20,
-    padding: 20,
-    gap: 12,
-    borderWidth: 1,
-    borderColor: colors.line,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 12,
-    padding: 14,
-    fontSize: 16,
-    color: colors.ink,
-    backgroundColor: colors.white,
-    minHeight: 50,
-  },
-  pill: {
-    borderRadius: 100,
-    backgroundColor: colors.green,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  error: { color: colors.red, fontSize: 14, lineHeight: 21 },
-  divider: { height: 1, backgroundColor: colors.line },
+const colorAliases = {
+  ink: 'text',
+  muted: 'secondaryText',
+  paper: 'screen',
+  white: 'card',
+  line: 'border',
+  soft: 'softFill',
+  accent: 'accent',
+  accentSoft: 'successFill',
+  red: 'dangerFill',
+  warningFill: 'warningFill',
+  primary: 'primary',
+  primaryText: 'primaryText',
+  danger: 'danger',
+  warning: 'warning',
+  success: 'success',
+  overlay: 'overlay',
+} as const;
+
+let nativeAppearance: ThemeMode = 'light';
+export const colors = new Proxy({} as Record<keyof typeof colorAliases, string>, {
+  get: (_target, property: keyof typeof colorAliases) =>
+    themes[nativeAppearance][colorAliases[property]],
 });
+
+function createStyles(mode: 'light' | 'dark') {
+  const palette = themes[mode];
+  return StyleSheet.create({
+    page: { flex: 1, backgroundColor: palette.screen },
+    content: { padding: 22, gap: 18, paddingBottom: 40 },
+    row: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+    between: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+    },
+    title: { fontSize: 36, fontWeight: '700', letterSpacing: -1.5, color: palette.text },
+    heading: { fontSize: 22, fontWeight: '700', letterSpacing: -0.5, color: palette.text },
+    body: { fontSize: 16, color: palette.text, lineHeight: 23 },
+    muted: { fontSize: 14, color: palette.secondaryText, lineHeight: 21 },
+    label: {
+      fontSize: 12,
+      letterSpacing: 1.4,
+      fontWeight: '700',
+      color: palette.secondaryText,
+      textTransform: 'uppercase',
+    },
+    card: {
+      backgroundColor: palette.card,
+      borderRadius: 20,
+      padding: 20,
+      gap: 12,
+      borderWidth: 1,
+      borderColor: palette.border,
+    },
+    input: {
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: 12,
+      padding: 14,
+      fontSize: 16,
+      color: palette.text,
+      backgroundColor: palette.card,
+      minHeight: 50,
+    },
+    pendingScorePill: {
+      borderRadius: 100,
+      backgroundColor: palette.sunshine,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+    },
+    pendingScorePillText: { color: palette.sunshineText },
+    error: { color: palette.danger, fontSize: 14, lineHeight: 21 },
+    divider: { height: 1, backgroundColor: palette.border },
+  });
+}
+
+const styleSets = { light: createStyles('light'), dark: createStyles('dark') };
+export const styles = new Proxy(styleSets.light, {
+  get: (_target, property: keyof typeof styleSets.light) => styleSets[nativeAppearance][property],
+});
+
+export function useSystemAppearance() {
+  const mode: ThemeMode = useColorScheme() === 'dark' ? 'dark' : 'light';
+  nativeAppearance = mode;
+  setThemeMode(mode);
+  return { mode };
+}
 export function KeyboardAvoidingSurface({ children }: { children: ReactNode }) {
   return (
     <KeyboardAvoidingView
@@ -157,6 +196,7 @@ export function Button({
   secondary = false,
   disabled = false,
   danger = false,
+  outline = false,
   small = false,
 }: {
   title: string;
@@ -164,9 +204,17 @@ export function Button({
   secondary?: boolean;
   disabled?: boolean;
   danger?: boolean;
+  outline?: boolean;
   small?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
+  const foreground = outline
+    ? colors.primary
+    : secondary
+      ? colors.ink
+      : danger
+        ? colors.danger
+        : colors.primaryText;
   return (
     <Pressable
       accessibilityRole="button"
@@ -187,16 +235,24 @@ export function Button({
         borderRadius: 14,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: secondary ? colors.green : danger ? colors.red : colors.ink,
+        backgroundColor: outline
+          ? 'transparent'
+          : secondary
+            ? colors.soft
+            : danger
+              ? colors.red
+              : colors.primary,
+        borderWidth: outline ? 1 : 0,
+        borderColor: outline ? colors.primary : 'transparent',
         opacity: disabled || busy ? 0.45 : pressed ? 0.8 : 1,
       })}
     >
       {busy ? (
-        <ActivityIndicator color={secondary ? colors.ink : colors.white} />
+        <ActivityIndicator color={foreground} />
       ) : (
         <Text
           style={{
-            color: secondary ? colors.ink : colors.white,
+            color: foreground,
             fontSize: small ? 13 : 16,
             fontWeight: '600',
           }}
@@ -255,13 +311,18 @@ export function Choices<T extends string>({
               paddingVertical: 10,
               borderRadius: 12,
               borderWidth: option.tint && value === option.value ? 2 : 1,
-              borderColor: value === option.value ? colors.ink : (option.tint ?? colors.line),
-              backgroundColor: option.tint ?? (value === option.value ? colors.ink : colors.white),
+              borderColor: value === option.value ? colors.primary : (option.tint ?? colors.line),
+              backgroundColor:
+                option.tint ?? (value === option.value ? colors.primary : colors.white),
             }}
           >
             <Text
               style={{
-                color: option.tint ? colors.ink : value === option.value ? colors.white : colors.ink,
+                color: option.tint
+                  ? colors.ink
+                  : value === option.value
+                    ? colors.primaryText
+                    : colors.ink,
                 fontWeight: '500',
               }}
             >
@@ -305,7 +366,7 @@ export function Toggle({
           width: 44,
           borderRadius: 20,
           padding: 4,
-          backgroundColor: value ? colors.ink : colors.line,
+          backgroundColor: value ? colors.primary : colors.line,
         }}
       >
         <View

@@ -510,7 +510,7 @@ function PlayerControls({
                       <SymbolView
                         name={{ ios: 'trash', android: 'delete' }}
                         size={22}
-                        tintColor={colors.red}
+                        tintColor={colors.danger}
                       />
                     </Pressable>
                   </View>

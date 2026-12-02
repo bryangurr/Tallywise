@@ -13,8 +13,14 @@ it('ignores an older game refresh that finishes after the latest one', async () 
     finishNewer = resolve;
   });
 
-  const olderRefresh = refresh(() => older, (value) => values.push(value));
-  const newerRefresh = refresh(() => newer, (value) => values.push(value));
+  const olderRefresh = refresh(
+    () => older,
+    (value) => values.push(value),
+  );
+  const newerRefresh = refresh(
+    () => newer,
+    (value) => values.push(value),
+  );
   finishNewer('latest settings');
   await newerRefresh;
   finishOlder('stale settings');
@@ -30,8 +36,14 @@ it('suppresses errors from an older refresh after a newer one succeeds', async (
     failOlder = reject;
   });
 
-  const olderRefresh = refresh(() => older, () => {});
-  await refresh(async () => 'latest settings', () => {});
+  const olderRefresh = refresh(
+    () => older,
+    () => {},
+  );
+  await refresh(
+    async () => 'latest settings',
+    () => {},
+  );
   failOlder(new Error('stale read failed'));
 
   await expect(olderRefresh).resolves.toBeUndefined();

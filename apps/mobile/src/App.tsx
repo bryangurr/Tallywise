@@ -11,6 +11,7 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { SymbolView } from 'expo-symbols';
 import { deriveLibraryView, type Preset, type SavedGame } from '@tallywise/client';
+import type { ThemeMode } from '@tallywise/theme';
 import type { Runtime } from './runtime';
 import { useAppState, type AppTab } from './AppState';
 import { Button, Card, colors, ErrorText, KeyboardAvoidingSurface, message, styles } from './ui';
@@ -19,11 +20,22 @@ import { GameScreen } from './GameScreen';
 import { JoinScreen } from './JoinScreen';
 import { AccountScreen } from './AccountScreen';
 
-export default function App({ tab, navigate }: { tab: AppTab; navigate: (tab: AppTab) => void }) {
+export default function App({
+  tab,
+  navigate,
+  mode,
+}: {
+  tab: AppTab;
+  navigate: (tab: AppTab) => void;
+  mode: ThemeMode;
+}) {
   const {
     runtime,
     error,
+    accountSyncFailed,
     accountSyncRecovered,
+    canRetryAccountSync,
+    retryAccountSync,
     gameId,
     setGameId,
     pendingShareGameId,
@@ -42,7 +54,7 @@ export default function App({ tab, navigate }: { tab: AppTab; navigate: (tab: Ap
   } = useAppState();
   return (
     <>
-      <StatusBar style="dark" />
+      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
       {!setup && !gameId && tab !== 'account' && (
         <View
           style={{
@@ -64,6 +76,15 @@ export default function App({ tab, navigate }: { tab: AppTab; navigate: (tab: Ap
       {runtime && error && (
         <View style={{ paddingHorizontal: 22 }}>
           <ErrorText error={error} />
+          {canRetryAccountSync && (
+            <Button
+              title="Retry sync"
+              small
+              secondary
+              disabled={!online}
+              onPress={retryAccountSync}
+            />
+          )}
         </View>
       )}
       <KeyboardAvoidingSurface>
@@ -110,6 +131,7 @@ export default function App({ tab, navigate }: { tab: AppTab; navigate: (tab: Ap
         ) : tab === 'account' ? (
           <AccountScreen
             runtime={runtime}
+            onSyncFailed={pendingShareGameId ? accountSyncFailed : undefined}
             onSyncRecovered={accountSyncRecovered}
             onSignedIn={() => {
               if (pendingShareGameId) setGameId(pendingShareGameId);
@@ -225,7 +247,7 @@ function Library({
               styles.row,
               {
                 alignSelf: 'flex-start',
-                backgroundColor: colors.green,
+                backgroundColor: colors.soft,
                 borderRadius: 100,
                 padding: 4,
               },
@@ -243,7 +265,7 @@ function Library({
                 style={{
                   borderRadius: 100,
                   padding: 10,
-                  backgroundColor: presetLayout === layout ? colors.ink : 'transparent',
+                  backgroundColor: presetLayout === layout ? colors.primary : 'transparent',
                 }}
               >
                 <SymbolView
@@ -252,7 +274,7 @@ function Library({
                     android: layout === 'cards' ? 'grid_view' : 'format_list_bulleted',
                   }}
                   size={21}
-                  tintColor={presetLayout === layout ? colors.white : colors.ink}
+                  tintColor={presetLayout === layout ? colors.primaryText : colors.ink}
                 />
               </Pressable>
             ))}
@@ -404,16 +426,12 @@ function GameCard({
             width: 82,
             alignItems: 'center',
             justifyContent: 'center',
-            backgroundColor: '#A64035',
+            backgroundColor: colors.red,
             borderRadius: 20,
           }}
         >
-          <SymbolView
-            name={{ ios: 'trash', android: 'delete' }}
-            size={22}
-            tintColor={colors.white}
-          />
-          <Text style={{ color: colors.white, fontSize: 12, fontWeight: '700' }}>Delete</Text>
+          <SymbolView name={{ ios: 'trash', android: 'delete' }} size={22} tintColor={colors.ink} />
+          <Text style={{ color: colors.ink, fontSize: 12, fontWeight: '700' }}>Delete</Text>
         </Pressable>
       )}
       <Pressable

@@ -16,10 +16,12 @@ const COOLDOWNS_KEY = 'auth.emailCodeCooldowns';
 export function AccountScreen({
   runtime,
   onSignedIn,
+  onSyncFailed,
   onSyncRecovered,
 }: {
   runtime: Runtime;
   onSignedIn?: () => void;
+  onSyncFailed?: (error: string) => void;
   onSyncRecovered?: () => void;
 }) {
   const [email, setEmail] = useState('');
@@ -109,7 +111,11 @@ export function AccountScreen({
           setSignIn((current) => accountSyncSucceeded(current));
           onSyncRecovered?.();
         })
-        .catch((caught) => setSignIn((current) => accountSyncFailed(current, message(caught))));
+        .catch((caught) => {
+          const detail = message(caught);
+          setSignIn((current) => accountSyncFailed(current, detail));
+          onSyncFailed?.(detail);
+        });
     } catch {
       let existingAccount: string | null = null;
       try {
