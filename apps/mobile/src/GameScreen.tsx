@@ -75,7 +75,7 @@ export function GameScreen({
   const [settingsTab, setSettingsTab] = useState<'people' | 'rules' | 'adjustments'>('people');
   const [podiumOpen, setPodiumOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [reviewScore, setReviewScore] = useState<string | null>(null);
+  const [reviewSubject, setReviewSubject] = useState<string | null>(null);
   const [scoreDetail, setScoreDetail] = useState<Score | null>(null);
   const [finishOpen, setFinishOpen] = useState(false);
   const [joinBanner, setJoinBanner] = useState<string | null>(null);
@@ -225,9 +225,9 @@ export function GameScreen({
   async function advance() {
     const missing = missingRoundScores(game);
     if (game.scores.some((score) => score.round === round?.number && score.status === 'pending')) {
-      setReviewScore(
+      setReviewSubject(
         game.scores.find((score) => score.round === round?.number && score.status === 'pending')!
-          .id,
+          .subjectId,
       );
       return;
     }
@@ -651,7 +651,7 @@ export function GameScreen({
                     identityId={runtime.sessions.actor.identityId}
                     pending={pending}
                     canScore={canAddScoreFor(game, runtime.sessions.actor.identityId, subject.id)}
-                    onReview={() => setReviewScore(pending[0]!.id)}
+                    onReview={() => setReviewSubject(subject.id)}
                     onScore={() => setEditing({ subjectId: subject.id })}
                     onQuickScore={(value) =>
                       run(() =>
@@ -757,7 +757,7 @@ export function GameScreen({
               game={game}
               host={host}
               identityId={runtime.sessions.actor.identityId}
-              onReviewScore={(score) => setReviewScore(score.id)}
+              onReviewScore={(score) => setReviewSubject(score.subjectId)}
               onInspect={(score) => setScoreDetail(score)}
               onEdit={(subjectId, score, roundNumber) =>
                 setEditing({ subjectId, score, roundNumber })
@@ -816,17 +816,12 @@ export function GameScreen({
           }
         />
       )}
-      {reviewScore && (
+      {host && reviewSubject && (
         <PendingScoreSheet
           game={game}
-          scoreId={reviewScore}
-          onClose={() => setReviewScore(null)}
-          onDecision={(scoreId, approve) =>
-            run(async () => {
-              await dispatch({ type: 'review', scoreId, approve });
-              setReviewScore(null);
-            })
-          }
+          subjectId={reviewSubject}
+          onClose={() => setReviewSubject(null)}
+          onDecision={(scoreId, approve) => dispatch({ type: 'review', scoreId, approve })}
         />
       )}
       {scoreDetail && (
@@ -1062,18 +1057,34 @@ function PendingReviews({
 
 function PendingScoreSheet({
   game,
-  scoreId,
+  subjectId,
   onClose,
   onDecision,
 }: {
   game: Game;
-  scoreId: string;
+  subjectId: string;
   onClose: () => void;
-  onDecision: (scoreId: string, approve: boolean) => void;
+  onDecision: (scoreId: string, approve: boolean) => Promise<void>;
 }) {
-  const score = game.scores.find((item) => item.id === scoreId);
-  if (!score) return null;
-  const original = game.scores.find((item) => item.id === score.replacesId);
+  const scores = game.scores.filter(
+    (score) => score.subjectId === subjectId && score.status === 'pending',
+  );
+  const [busy, setBusy] = useState(false);
+  const [decisionError, setDecisionError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!scores.length) onClose();
+  }, [scores.length, onClose]);
+  async function decide(scoreId: string, approve: boolean) {
+    setBusy(true);
+    setDecisionError(null);
+    try {
+      await onDecision(scoreId, approve);
+    } catch (error) {
+      setDecisionError(message(error));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <Modal transparent animationType="slide" onRequestClose={onClose}>
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0006' }}>
@@ -1085,20 +1096,40 @@ function PendingScoreSheet({
         >
           <SheetHandle onDismiss={onClose} />
           <ScrollView contentContainerStyle={styles.content}>
-            <SheetHeader title="Pending score" onClose={onClose} onDone={onClose} />
+            <SheetHeader title="Pending scores" onClose={onClose} onDone={onClose} />
+            <ErrorText error={decisionError} />
             <Text style={styles.heading}>
-              {subjects(game).find((item) => item.id === score.subjectId)?.name}
+              {subjects(game).find((item) => item.id === subjectId)?.name}
             </Text>
-            {original && <CorrectedScoreCard original={original} current={score} />}
-            <Text style={styles.body}>
-              {score.value >= 0 ? '+' : ''}
-              {score.value}
-              {score.round ? ` · Round ${score.round}` : ''}
-            </Text>
-            <View style={styles.row}>
-              <Button title="Approve" onPress={() => onDecision(score.id, true)} />
-              <Button title="Reject" secondary onPress={() => onDecision(score.id, false)} />
-            </View>
+            {scores.map((score) => {
+              const original = game.scores.find((item) => item.id === score.replacesId);
+              return (
+                <Card key={score.id}>
+                  {original && <CorrectedScoreCard original={original} current={score} />}
+                  <Text style={styles.body}>
+                    {score.value >= 0 ? '+' : ''}
+                    {score.value}
+                    {score.round ? ` · Round ${score.round}` : ''}
+                  </Text>
+                  <Text style={styles.muted}>
+                    {game.trackers.find((item) => item.id === score.trackerId)?.name}
+                  </Text>
+                  <View style={styles.row}>
+                    <Button
+                      title="Approve"
+                      disabled={busy}
+                      onPress={() => decide(score.id, true)}
+                    />
+                    <Button
+                      title="Deny"
+                      secondary
+                      disabled={busy}
+                      onPress={() => decide(score.id, false)}
+                    />
+                  </View>
+                </Card>
+              );
+            })}
           </ScrollView>
         </SafeAreaView>
       </View>
@@ -1484,16 +1515,37 @@ function ScoreCard({
 
   return (
     <Card style={{ backgroundColor: scoreCardBackground(currentColor) }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={flipLabel}
-        onPress={() => setFlipped((value) => !value)}
-      >
-        <View style={[styles.between, { minHeight: 48 }]}>
-          <Text style={styles.heading}>{subject.name}</Text>
-          <Text style={{ fontSize: 38, fontWeight: '700', color: colors.ink }}>{total}</Text>
+      <View style={[styles.between, { minHeight: 48 }]}>
+        <View style={[styles.row, { flex: 1 }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={flipLabel}
+            onPress={() => setFlipped((value) => !value)}
+          >
+            <Text style={styles.heading}>{subject.name}</Text>
+          </Pressable>
+          {pending.length > 0 &&
+            (host ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Review ${pending.length} pending scores for ${subject.name}`}
+                onPress={onReview}
+                style={styles.pill}
+              >
+                <Text style={styles.body}>{pending.length} pending</Text>
+              </Pressable>
+            ) : (
+              <Text style={styles.muted}>{pending.length} pending</Text>
+            ))}
         </View>
-      </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={flipLabel}
+          onPress={() => setFlipped((value) => !value)}
+        >
+          <Text style={{ fontSize: 38, fontWeight: '700', color: colors.ink }}>{total}</Text>
+        </Pressable>
+      </View>
       {flipped ? (
         <>
           {mayRename ? (
@@ -1597,13 +1649,6 @@ function ScoreCard({
           )}
         </>
       ) : null}
-      {pending.length > 0 && (
-        <Pressable accessibilityRole="button" onPress={onReview}>
-          <Text style={styles.label}>
-            {pending.length} pending {pending.length === 1 ? 'score' : 'scores'} · tap to review
-          </Text>
-        </Pressable>
-      )}
       {canScore && (
         <View style={styles.row}>
           {([-1, 1] as const).map((change) => (
