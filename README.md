@@ -22,7 +22,7 @@ npm start
 
 Open the project with a compatible Expo Go client or a development build. `npm run ios` and `npm run android` launch a configured simulator or emulator. No backend or environment variables are needed for local games and private local presets.
 
-To run the invitation page, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `apps/join/.env`, then use `npm run join`. Its development address is printed in the terminal. `npm run build:join` writes the static site to `apps/join/dist`.
+Run `npm run join` to open the homepage. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `apps/join/.env` to use browser invitations. The invitation page is at `/join/?code=…`, and older `/?code=…` links forward there. `npm run build:join` writes both pages to `apps/join/dist`.
 
 ## Enable shared games and accounts
 
@@ -38,7 +38,7 @@ Copy `.env.example` to `apps/mobile/.env` and set `EXPO_PUBLIC_SUPABASE_URL` and
 
 Set `EXPO_PUBLIC_JOIN_URL` to your deployed invitation site's origin. Without it, QR codes and shares use the `tallywise://join?code=…` app link. The invitation page offers app handoff or joining as a browser Player or Spectator; browser scoring and name changes use the same server permissions as the app. To enable store downloads, create `apps/join/.env` with real `VITE_IOS_APP_URL` and `VITE_ANDROID_APP_URL` values before building. Store listings and production hosting are not created by this repository.
 
-An HTTPS join origin also configures iOS associated domains and Android verified app links in the native build. Set the actual `VITE_IOS_TEAM_ID` and `VITE_ANDROID_SHA256_CERT_FINGERPRINT` in `apps/join/.env`; the web build generates the two `.well-known` association files. Serve the Apple file as JSON without redirecting it, and rebuild the native app after setting its join origin. These values must match the real signed app for the OS to open HTTPS invitations directly.
+An HTTPS join origin also configures iOS associated domains and Android verified app links in the native build. Set the actual `VITE_IOS_TEAM_ID` and `VITE_ANDROID_SHA256_CERT_FINGERPRINT` in `apps/join/.env`; the web build generates the two `.well-known` association files. Serve the Apple file as JSON without redirecting it, and rebuild the native app after setting its join origin. These values must match the real signed app for the OS to open HTTPS invitations directly. The new Android build opens `/join/` invitations in the app. Older root invitations can still open the browser invitation page, which offers **Open in Tallywise**.
 
 For a hosted Supabase project, enable anonymous sign-ins and email OTP, configure SMTP, apply the migration, and deploy `game-api`. Set the email template to include `{{ .Token }}` so the app receives a one-time code rather than requiring a magic-link flow. Local emails are available in the Supabase mail viewer. The function validates bearer tokens with `Auth.getUser`; its gateway JWT check is disabled to support current Auth key types. Every request still requires an authenticated guest or account.
 

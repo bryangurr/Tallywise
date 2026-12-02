@@ -22,7 +22,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
                 action: 'VIEW',
                 autoVerify: true,
                 category: ['BROWSABLE', 'DEFAULT'],
-                data: [{ scheme: 'https', host }],
+                data: [
+                  { scheme: 'https', host, path: '/join' },
+                  { scheme: 'https', host, path: '/join/' },
+                ],
               },
             ]
           : []),

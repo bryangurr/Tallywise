@@ -4,15 +4,146 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#F6FFF7" />
-    <meta name="description" content="Join a Tallywise game as a player or spectator." />
-    <title>Join a game · Tallywise</title>
-    <link rel="stylesheet" href="/style.css" />
+    <meta
+      name="description"
+      content="Tallywise is a scorekeeper for tabletop games. Track points, rounds, and teams, play offline, and invite friends to join from a browser."
+    />
+    <title>Tallywise · Scorekeeping for game night</title>
+    <script>
+      // Older invitations use the homepage URL with a code in the query string.
+      if (new URLSearchParams(location.search).has('code')) {
+        location.replace('/join/' + location.search + location.hash);
+      }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap"
+    />
+    <link rel="stylesheet" href="/home.css" />
   </head>
   <body>
-    <header><a href="/" class="brand">tallywise</a></header>
-    <main id="app" aria-live="polite">
-      <section class="card"><p class="muted">Checking invitation…</p></section>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <header class="site-header page-width">
+      <a class="brand" href="/" aria-label="Tallywise home">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        tallywise
+      </a>
+      <nav aria-label="Main navigation">
+        <a class="nav-link" href="#features">Features</a>
+        <a class="nav-link" href="#download" hidden data-download>Get the app</a>
+        <a class="pill pill-outline" href="#join">Join a game</a>
+      </nav>
+    </header>
+
+    <main id="main-content">
+      <section class="hero page-width" aria-labelledby="hero-title">
+        <p class="eyebrow">Scorekeeping for game night</p>
+        <h1 id="hero-title">Stay in the game.<br /><span>We’ll keep score.</span></h1>
+        <p class="hero-copy">
+          Keep score for the tabletop games you already play. Start on one phone and invite the rest
+          of the table when you’re ready.
+        </p>
+        <a class="pill pill-primary" href="#features" data-hero-action
+          ><span data-action-label>Explore features</span> <span aria-hidden="true">↓</span></a
+        >
+
+        <div class="hero-art" aria-hidden="true">
+          <div class="orbit orbit-wide"></div>
+          <div class="orbit orbit-inner"></div>
+          <div class="piece piece-minus">−</div>
+          <div class="piece piece-tally">
+            <div class="tally"><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <div class="piece piece-plus">+</div>
+          <span class="spark spark-left"></span>
+          <span class="spark spark-right"></span>
+          <span class="spark spark-bottom"></span>
+        </div>
+      </section>
+
+      <section class="features page-width" id="features" aria-labelledby="features-title">
+        <h2 id="features-title">From the first turn<br />to the final score.</h2>
+        <div class="feature-grid">
+          <article class="feature">
+            <div class="feature-art rules-art" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+            <h3>Score it your way.</h3>
+            <p>
+              Track points or lives, play in rounds or keep a running total, and score by player or
+              team. Save your rules for the next game.
+            </p>
+          </article>
+          <article class="feature">
+            <div class="feature-art share-art" aria-hidden="true"><span></span><span></span></div>
+            <h3>Bring everyone in.</h3>
+            <p>
+              Share a link, QR code, or game code. Friends can join as players or spectators in the
+              app or a browser, without an account.
+            </p>
+          </article>
+          <article class="feature">
+            <div class="feature-art offline-art" aria-hidden="true">
+              <span></span><span></span><span></span><b></b>
+            </div>
+            <h3>Keep playing offline.</h3>
+            <p>
+              Start a game in the app without an account or a connection. Your scores and history
+              stay on your phone so you can pick up where you left off.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="join-panel page-width" id="join" aria-labelledby="join-title">
+        <div>
+          <h2 id="join-title">Joining a game?</h2>
+          <p>Enter the code from your host to open the invitation.</p>
+        </div>
+        <form action="/join/" method="get" class="join-form">
+          <label for="game-code">Game code</label>
+          <div class="join-fields">
+            <input
+              id="game-code"
+              name="code"
+              type="text"
+              required
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+            />
+            <button class="pill pill-primary" type="submit">
+              Join game <span aria-hidden="true">↗</span>
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section
+        class="downloads page-width"
+        id="download"
+        aria-labelledby="download-title"
+        hidden
+        data-download
+      >
+        <h2 id="download-title">Get Tallywise</h2>
+        <div class="store-links">
+          <a class="pill pill-primary" data-store="ios" hidden
+            >Download for iPhone <span aria-hidden="true">↗</span></a
+          >
+          <a class="pill pill-primary" data-store="android" hidden
+            >Download for Android <span aria-hidden="true">↗</span></a
+          >
+        </div>
+      </section>
     </main>
-    <script type="module" src="/main.js"></script>
+
+    <footer class="site-footer page-width">
+      <a class="brand" href="/" aria-label="Tallywise home">tallywise</a>
+      <a class="nav-link" href="#join">Join a game</a>
+    </footer>
+    <script type="module" src="/home.js"></script>
   </body>
 </html>
