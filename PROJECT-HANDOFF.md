@@ -1,6 +1,7 @@
 # Tallywise Project Handoff
 
-**Prepared:** 2026-11-21  
+**Prepared:** 2026-11-21
+
 **Purpose:** Transfer the project’s product, architecture, decisions, current implementation state, and next requested work to another ChatGPT account.
 
 ## Start here
