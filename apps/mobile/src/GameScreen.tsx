@@ -1535,7 +1535,7 @@ function ScoreCard({
                 </Text>
               </Pressable>
             ) : (
-              <Text style={styles.muted}>{pending.length} pending</Text>
+              <Text style={[styles.muted, { color: colors.ink }]}>{pending.length} pending</Text>
             ))}
         </View>
         <Pressable

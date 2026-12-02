@@ -213,7 +213,8 @@ select {
   background: var(--danger-fill);
   color: var(--danger);
 }
-.quick-adjustments .negative:hover {
+.quick-adjustments .negative:hover,
+.sign-control.negative:hover {
   background: color-mix(in srgb, var(--danger-fill), var(--danger) 12%);
 }
 .sign-control {
@@ -223,6 +224,9 @@ select {
   border-radius: 10px;
   background: var(--sunshine);
   color: var(--sunshine-text);
+}
+.sign-control:hover {
+  background: color-mix(in srgb, var(--sunshine), var(--sunshine-text) 12%);
 }
 .sign-control.negative {
   color: var(--danger);
