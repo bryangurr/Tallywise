@@ -1528,9 +1528,11 @@ function ScoreCard({
                 accessibilityRole="button"
                 accessibilityLabel={`Review ${pending.length} pending scores for ${subject.name}`}
                 onPress={onReview}
-                style={styles.pill}
+                style={styles.pendingScorePill}
               >
-                <Text style={styles.body}>{pending.length} pending</Text>
+                <Text style={[styles.body, styles.pendingScorePillText]}>
+                  {pending.length} pending
+                </Text>
               </Pressable>
             ) : (
               <Text style={styles.muted}>{pending.length} pending</Text>

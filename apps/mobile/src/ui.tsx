@@ -83,12 +83,13 @@ function createStyles(mode: 'light' | 'dark') {
       backgroundColor: palette.card,
       minHeight: 50,
     },
-    pill: {
+    pendingScorePill: {
       borderRadius: 100,
-      backgroundColor: palette.softFill,
+      backgroundColor: palette.sunshine,
       paddingHorizontal: 12,
       paddingVertical: 6,
     },
+    pendingScorePillText: { color: palette.sunshineText },
     error: { color: palette.danger, fontSize: 14, lineHeight: 21 },
     divider: { height: 1, backgroundColor: palette.border },
   });
