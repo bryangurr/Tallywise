@@ -150,6 +150,34 @@ it('keeps the draft when the primary tracker changes and submits to the new trac
   expect(game.scores.at(-1)).toMatchObject({ trackerId, value: 4 });
 });
 
+it('submits to the current primary tracker before the next status refresh', async () => {
+  inputScore('7');
+  const trackerId = game.trackers[1].id;
+  act(host, { type: 'settings', patch: { primaryTrackerId: trackerId } });
+  submit();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(game.scores.at(-1)).toMatchObject({ trackerId, value: 7 });
+});
+
+it('keeps the focused draft while scoring is temporarily paused', async () => {
+  const input = inputScore('-42');
+  input.focus();
+  act(host, { type: 'pause', paused: true });
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(document.querySelector('.score-form button[type="submit"]').disabled).toBe(true);
+  expect(document.activeElement).toBe(input);
+  submit();
+  expect(game.scores).toHaveLength(0);
+
+  act(host, { type: 'pause', paused: false });
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe('-42');
+  submit();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(game.scores.at(-1)).toMatchObject({ value: -42, status: 'pending' });
+});
+
 it('keeps focus on the next draft when an earlier pending score is resolved', async () => {
   inputScore('5');
   submit();

@@ -163,7 +163,7 @@ export const commandSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('score'),
     subjectId: id,
-    trackerId: id,
+    trackerId: id.optional(),
     value: integer,
     round: z.number().int().min(1).nullable().optional(),
     replacesId: id.optional(),

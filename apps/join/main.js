@@ -5,6 +5,7 @@ import { scoreHistory } from '@tallywise/domain/history';
 import { installKeyboardVisibility } from './keyboard.js';
 import {
   browserRows,
+  canBrowserDraftScore,
   canBrowserScore,
   cleanInvitationCode,
   createParticipantApi,
@@ -128,14 +129,20 @@ function renderGame() {
       : '';
     content = `<section class="card"><h2>Score history</h2>${history.groups.some((group) => group.rowCount) ? `<div class="history-grid" style="--history-columns:${subjects.length}">${sections}<div class="history-row"><strong>Current total</strong></div>${totalRow}</div>` : '<p class="muted">No scores yet.</p>'}${pendingRows}</section>`;
   } else {
+    const submitLabel = game.reconciling
+      ? 'Waiting for the host'
+      : game.paused
+        ? 'Scoring is paused'
+        : 'Submit score';
     content = (game.settings.gameType === 'team' ? game.teams : game.players)
       .map((subject) => rows.find((row) => row.id === subject.id))
       .map((row) => {
-        const canScore = canBrowserScore(game, identityId, row.id);
+        const canDraft = canBrowserDraftScore(game, identityId, row.id);
+        const canSubmit = !game.paused && !game.reconciling;
         const pending = game.scores.some(
           (score) => score.subjectId === row.id && score.status === 'pending',
         );
-        return `<section class="card score-row" data-subject="${escapeHtml(row.id)}"><div class="between"><h2>${escapeHtml(row.name)}</h2><strong class="total">${row.total}</strong></div>${pending ? '<p class="pending">Score awaiting host approval</p>' : ''}${canScore ? `<form class="score-form" data-subject="${escapeHtml(row.id)}"><label>Score change<input name="value" inputmode="numeric" pattern="-?[0-9]+" required placeholder="e.g. 5 or -2"></label><button type="button" data-sign class="sign-control">+ Positive</button><div class="quick-adjustments">${[-10, -5, -1, 1, 5, 10].map((change) => `<button type="button" data-adjust="${change}" class="${change < 0 ? 'negative' : ''}">${change > 0 ? '+' : ''}${change}</button>`).join('')}</div><button type="submit">Submit score</button></form>` : ''}</section>`;
+        return `<section class="card score-row" data-subject="${escapeHtml(row.id)}"><div class="between"><h2>${escapeHtml(row.name)}</h2><strong class="total">${row.total}</strong></div>${pending ? '<p class="pending">Score awaiting host approval</p>' : ''}${canDraft ? `<form class="score-form" data-subject="${escapeHtml(row.id)}"><label>Score change<input name="value" inputmode="numeric" pattern="-?[0-9]+" required placeholder="e.g. 5 or -2"></label><button type="button" data-sign class="sign-control">+ Positive</button><div class="quick-adjustments">${[-10, -5, -1, 1, 5, 10].map((change) => `<button type="button" data-adjust="${change}" class="${change < 0 ? 'negative' : ''}">${change > 0 ? '+' : ''}${change}</button>`).join('')}</div><button type="submit"${canSubmit ? '' : ' disabled'}>${submitLabel}</button></form>` : ''}</section>`;
       })
       .join('');
     const pending = game.scores.filter((score) => score.status === 'pending');
@@ -297,7 +304,7 @@ root.addEventListener('submit', async (event) => {
     }
     if (form.matches('.score-form')) {
       const subjectId = form.dataset.subject;
-      if (submitting.has(subjectId)) return;
+      if (submitting.has(subjectId) || !canBrowserScore(state.game, identityId, subjectId)) return;
       const input = form.elements.namedItem('value');
       const version = draftVersions.get(input) ?? 0;
       const value = Number(input.value);
@@ -307,7 +314,6 @@ root.addEventListener('submit', async (event) => {
         state.game = await api.mutate(state.game, {
           type: 'score',
           subjectId,
-          trackerId: state.game.settings.primaryTrackerId,
           value,
         });
         if ((draftVersions.get(input) ?? 0) === version) {
