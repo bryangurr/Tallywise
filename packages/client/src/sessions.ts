@@ -485,8 +485,9 @@ export class GameSessions {
       return rejected;
     });
   }
-  async forgetRemote(gameId: string) {
+  async forgetRemote(gameId: string, ownerId = this.actor.identityId) {
     return this.serial(async () => {
+      if (ownerId !== this.actor.identityId) return;
       const record = await this.store.get<SavedGame>(this.gameKey(gameId));
       if (!record || (!record.cloud && !record.game.shared)) return;
       await this.removeRemoteCopy(record);
@@ -780,22 +781,29 @@ export class GameSessions {
   }
   async join(code: string, name: string, role: 'player' | 'spectator', claimPlayerId?: string) {
     ensure(this.transport, 'unconfigured', 'Configure Supabase to join games.');
+    const actor = this.actor;
     const result = await this.transport.join(
       code.trim().toUpperCase(),
       name,
       role,
-      this.actor,
+      actor,
       claimPlayerId,
     );
-    if (result.game) await this.cacheRemote(result.game);
+    if (result.game) await this.cacheRemote(result.game, { ownerId: actor.identityId });
+    ensure(
+      actor.identityId === this.actor.identityId,
+      'unauthorized',
+      'The signed-in identity changed while joining. Try joining again.',
+    );
     return result;
   }
   resolveInvitation(code: string) {
     ensure(this.transport?.invitation, 'unconfigured', 'Configure Supabase to join games.');
     return this.transport.invitation(code.trim().toUpperCase());
   }
-  cacheRemote(game: Game, { restoring = false } = {}) {
+  cacheRemote(game: Game, { restoring = false, ownerId = this.actor.identityId } = {}) {
     return this.serial(async () => {
+      if (ownerId !== this.actor.identityId) return;
       // An account refresh can deliver a snapshot taken before a deletion succeeded.
       if (
         this.deletedGameIds.has(this.gameKey(game.id)) ||

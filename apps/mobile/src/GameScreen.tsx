@@ -150,6 +150,7 @@ export function GameScreen({
   useEffect(() => {
     if ((!record?.game.shared && !record?.cloud) || !runtime.remote || !online) return;
     let stopped = false;
+    const ownerId = runtime.sessions.actor.identityId;
     const sync = async () => {
       try {
         const pending = await runtime.sessions.sync(gameId);
@@ -181,7 +182,8 @@ export function GameScreen({
       void sync();
     }, 12000);
     const unsubscribe = runtime.remote.subscribe(gameId, (deleted) => {
-      if (deleted) void runtime.sessions.forgetRemote(gameId);
+      if (stopped || runtime.sessions.actor.identityId !== ownerId) return;
+      if (deleted) void runtime.sessions.forgetRemote(gameId, ownerId);
       else void sync();
     });
     return () => {

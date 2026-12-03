@@ -117,15 +117,16 @@ export async function openRuntime() {
     if (!user || user.id !== sessions.actor.identityId) return;
     const games = await client.from('games').select('state');
     if (games.error) throw games.error;
+    if (user.id !== sessions.actor.identityId) return;
     const local = await sessions.list();
     const remoteIds = new Set((games.data ?? []).map((item) => (item.state as Game).id));
     for (const record of local)
       if (record.cloud && !remoteIds.has(record.game.id))
-        await sessions.forgetRemote(record.game.id);
+        await sessions.forgetRemote(record.game.id, user.id);
     for (const item of games.data ?? []) {
       const game = item.state as Game;
       if (!local.some((record) => record.game.id === game.id))
-        await sessions.cacheRemote(game, { restoring: true });
+        await sessions.cacheRemote(game, { restoring: true, ownerId: user.id });
     }
     await syncPresets(async () => {
       const presets = await client.from('presets').select('*');

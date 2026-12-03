@@ -660,6 +660,33 @@ it('preserves the Host outbox when a signed-out Guest joins the same game and si
   expect(await sessions.list()).toHaveLength(1);
 });
 
+it('does not save a completed join under an identity that changed while joining', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'guest', deviceId: 'phone', epoch: 1 };
+  const game = { ...createGame({}, { ...actor, identityId: 'different-host' }), shared: true };
+  let finishJoin!: (joined: { game: typeof game; gameId: string }) => void;
+  const response = new Promise<{ game: typeof game; gameId: string }>((resolve) => {
+    finishJoin = resolve;
+  });
+  const sessions = new GameSessions(store, actor, {
+    publish: async () => game,
+    fetch: async () => game,
+    delete: async () => {},
+    mutate: async () => game,
+    sync: async () => ({ game, plan: null }),
+    resolve: async () => game,
+    join: () => response,
+  });
+
+  const join = sessions.join('ABC234', 'Guest', 'spectator');
+  await sessions.migrateIdentity('account');
+  finishJoin({ game, gameId: game.id });
+  await expect(join).rejects.toMatchObject({ code: 'unauthorized' });
+
+  expect(await sessions.list()).toEqual([]);
+});
+
 it('replays a queued Host deletion only after the Host signs back in after restart', async () => {
   const store = new SqliteStore(database());
   await store.initialize();
