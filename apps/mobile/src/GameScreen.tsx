@@ -59,6 +59,9 @@ import { VoiceCaptureSheet } from './VoiceCaptureSheet';
 import { interpretVoiceTranscript, type VoiceDraftRow } from './voice-score-entry';
 import { interpretWithLocalModel } from './voice-model';
 
+const voiceButtonSize = 58;
+const voiceButtonMargin = 22;
+
 function gameInvitationUrl(code: string) {
   const origin = process.env.EXPO_PUBLIC_JOIN_URL;
   const query = `code=${encodeURIComponent(code)}`;
@@ -235,6 +238,7 @@ export function GameScreen({
     );
   const game = record.game;
   const host = game.hostId === runtime.sessions.actor.identityId;
+  const showVoiceButton = host && game.lifecycle === 'active';
   const round = currentRound(game);
   const rows = leaderboard(game);
   const confirmed = game.confirmations.at(-1);
@@ -554,7 +558,11 @@ export function GameScreen({
             editing ||
             voiceEntry,
           )}
-          contentContainerStyle={[styles.content, { paddingTop: 0 }]}
+          contentContainerStyle={[
+            styles.content,
+            { paddingTop: 0 },
+            showVoiceButton && { paddingBottom: voiceButtonSize + 2 * voiceButtonMargin },
+          ]}
           keyboardShouldPersistTaps="handled"
           stickyHeaderIndices={[0]}
         >
@@ -995,7 +1003,7 @@ export function GameScreen({
           }}
         />
       )}
-      {host && game.lifecycle === 'active' && (
+      {showVoiceButton && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={
@@ -1004,11 +1012,11 @@ export function GameScreen({
           onPress={openVoiceEntry}
           style={({ pressed }) => ({
             position: 'absolute',
-            right: 22,
-            bottom: 22,
-            width: 58,
-            height: 58,
-            borderRadius: 29,
+            right: voiceButtonMargin,
+            bottom: voiceButtonMargin,
+            width: voiceButtonSize,
+            height: voiceButtonSize,
+            borderRadius: voiceButtonSize / 2,
             backgroundColor: colors.primary,
             alignItems: 'center',
             justifyContent: 'center',

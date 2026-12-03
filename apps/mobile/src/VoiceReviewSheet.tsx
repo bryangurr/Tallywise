@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, colors, Field, SheetHandle, SheetHeader, styles } from './ui';
 import type { VoiceDraftRow, VoiceSubject } from './voice-score-entry';
@@ -107,7 +115,11 @@ export function VoiceReviewSheet({
         onClose={onClose}
         onDone={onClose}
       />
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
         {processing && (
           <View style={[styles.row, { justifyContent: 'center' }]}>
             <ActivityIndicator color={colors.primary} />

@@ -9,6 +9,7 @@ import {
 } from '@tallywise/client';
 import { GameError, type Game } from '@tallywise/domain';
 import { verifyThenSync } from './sign-in-flow';
+import { createPresetDeletion } from './preset-deletion';
 
 const secureStorage = {
   getItem: (key: string) => SecureStore.getItemAsync(key),
@@ -40,6 +41,17 @@ export async function openRuntime() {
       : null;
   const remote = client ? new SupabaseTransport(client) : null;
   const sessions = new GameSessions(store, { identityId, deviceId, epoch: 1 }, remote ?? undefined);
+  let presetSync: Promise<unknown> = Promise.resolve();
+  function syncPresets<T>(operation: () => Promise<T>) {
+    const result = presetSync.then(operation, operation);
+    presetSync = result;
+    return result;
+  }
+  const presetDeletion = createPresetDeletion(client, (ids) => sessions.deletePresets(ids));
+  const deleteCloudPresets: typeof presetDeletion.deleteCloudPresets = (ids, options) =>
+    syncPresets(() => presetDeletion.deleteCloudPresets(ids, options));
+  const deletePresets: typeof presetDeletion.deletePresets = (presets, options) =>
+    syncPresets(() => presetDeletion.deletePresets(presets, options));
   async function ensureOnlineIdentity() {
     if (!client)
       throw new Error(
@@ -79,58 +91,52 @@ export async function openRuntime() {
       const game = item.state as Game;
       if (!local.some((record) => record.game.id === game.id)) await sessions.cacheRemote(game);
     }
-    const presets = await client.from('presets').select('*');
-    if (presets.error) throw presets.error;
-    const existing = await sessions.presets();
-    for (const preset of presets.data ?? []) {
-      const saved = existing.find((item) => item.id === preset.id);
-      if (!saved || saved.cloud || Date.parse(saved.updatedAt) < Date.parse(preset.updated_at))
+    await syncPresets(async () => {
+      const presets = await client.from('presets').select('*');
+      if (presets.error) throw presets.error;
+      for (const preset of presets.data ?? []) {
         await sessions.cachePreset({
           id: preset.id,
           name: preset.name,
           setup: preset.setup,
-          ownerId: sessions.actor.identityId,
+          ownerId: preset.owner_id,
           updatedAt: preset.updated_at,
           cloud: true,
         });
-    }
-  }
-  async function saveCloudPreset(preset: Preset) {
-    if (!client) return;
-    const {
-      data: { session },
-    } = await client.auth.getSession();
-    if (!session || session.user.is_anonymous) return;
-    const result = await client.rpc('save_preset', {
-      preset_id: preset.id,
-      preset_name: preset.name,
-      preset_setup: preset.setup,
-      edited_at: preset.updatedAt,
-    });
-    if (result.error) throw result.error;
-    const saved = result.data as {
-      id: string;
-      name: string;
-      setup: Preset['setup'];
-      updated_at: string;
-    };
-    await sessions.cachePreset({
-      id: saved.id,
-      name: saved.name,
-      setup: saved.setup,
-      ownerId: session.user.id,
-      updatedAt: saved.updated_at,
-      cloud: true,
+      }
     });
   }
-  async function deleteCloudPreset(preset: Preset) {
-    if (!client || !preset.cloud) return;
-    const {
-      data: { session },
-    } = await client.auth.getSession();
-    if (!session || session.user.is_anonymous) return;
-    const result = await client.from('presets').delete().eq('id', preset.id);
-    if (result.error) throw result.error;
+  function saveCloudPreset(preset: Preset) {
+    return syncPresets(async () => {
+      if (!client) return;
+      const {
+        data: { session },
+      } = await client.auth.getSession();
+      if (!session || session.user.is_anonymous || preset.ownerId !== session.user.id) return;
+      const current = (await sessions.presets()).find((item) => item.id === preset.id);
+      if (!current || current.updatedAt !== preset.updatedAt) return;
+      const result = await client.rpc('save_preset', {
+        preset_id: preset.id,
+        preset_name: preset.name,
+        preset_setup: preset.setup,
+        edited_at: preset.updatedAt,
+      });
+      if (result.error) throw result.error;
+      const saved = result.data as {
+        id: string;
+        name: string;
+        setup: Preset['setup'];
+        updated_at: string;
+      };
+      await sessions.cachePreset({
+        id: saved.id,
+        name: saved.name,
+        setup: saved.setup,
+        ownerId: session.user.id,
+        updatedAt: saved.updated_at,
+        cloud: true,
+      });
+    });
   }
   async function requestCode(email: string) {
     const session = await ensureOnlineIdentity();
@@ -222,7 +228,8 @@ export async function openRuntime() {
     ensureOnlineIdentity,
     restoreCloud,
     saveCloudPreset,
-    deleteCloudPreset,
+    deleteCloudPresets,
+    deletePresets,
     requestCode,
     verifyCode,
     logOut,

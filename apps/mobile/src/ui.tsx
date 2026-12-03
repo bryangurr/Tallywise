@@ -10,7 +10,6 @@ import {
   Text,
   TextInput,
   View,
-  type StyleProp,
   type TextInputProps,
   type ViewStyle,
 } from 'react-native';
@@ -44,7 +43,7 @@ function createStyles(mode: ThemeMode) {
   const palette = themes[mode];
   return StyleSheet.create({
     page: { flex: 1, backgroundColor: palette.screen },
-    content: { padding: 22, gap: 18, paddingBottom: 40 },
+    content: { padding: 22, gap: 18 },
     row: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
     between: {
       flexDirection: 'row',
@@ -98,16 +97,10 @@ export const styles = new Proxy(styleSets.light, {
   get: (_target, property: keyof typeof styleSets.light) => styleSets[getThemeMode()][property],
 });
 
-export function KeyboardAvoidingSurface({
-  children,
-  style,
-}: {
-  children: ReactNode;
-  style?: StyleProp<ViewStyle>;
-}) {
+export function KeyboardAvoidingSurface({ children }: { children: ReactNode }) {
   return (
     <KeyboardAvoidingView
-      style={[{ flex: 1 }, style]}
+      style={{ flex: 1 }}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={0}
     >
