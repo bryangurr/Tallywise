@@ -565,6 +565,55 @@ it('evicts a remotely deleted shared game from this device and preserves Saved p
   expect(await sessions.savedPlayers()).toMatchObject([{ id: saved.id, name: 'Ada' }]);
 });
 
+it('saves a Player added to an ongoing game when requested', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const sessions = new GameSessions(store, actor);
+  const game = await sessions.create({ players: ['Ada'] });
+  const options = { savePlayer: true };
+
+  await sessions.dispatch(game.id, { type: 'add_player', name: '  Lin  ' }, options);
+
+  const restarted = new GameSessions(store, actor);
+  expect((await restarted.resume(game.id)).game.players.map(({ name }) => name)).toEqual([
+    'Ada',
+    'Lin',
+  ]);
+  expect(await restarted.savedPlayers()).toMatchObject([{ name: 'Lin' }]);
+});
+
+it('keeps an existing Saved player and still adds the Player to the game', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const sessions = new GameSessions(store, { identityId: 'host', deviceId: 'phone', epoch: 1 });
+  const game = await sessions.create({ players: ['Ada'] });
+  const existing = await sessions.savePlayer('Lin');
+
+  await sessions.dispatch(game.id, { type: 'add_player', name: 'lin' }, { savePlayer: true });
+
+  expect((await sessions.resume(game.id)).game.players.map(({ name }) => name)).toEqual([
+    'Ada',
+    'lin',
+  ]);
+  expect(await sessions.savedPlayers()).toEqual([existing]);
+});
+
+it('adds a Player to the game only when saving is turned off', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const sessions = new GameSessions(store, { identityId: 'host', deviceId: 'phone', epoch: 1 });
+  const game = await sessions.create({ players: ['Ada'] });
+
+  await sessions.dispatch(game.id, { type: 'add_player', name: 'Lin' }, { savePlayer: false });
+
+  expect((await sessions.resume(game.id)).game.players.map(({ name }) => name)).toEqual([
+    'Ada',
+    'Lin',
+  ]);
+  expect(await sessions.savedPlayers()).toEqual([]);
+});
+
 it('orders Saved players by recent game use, with alphabetical ties and a selectable alphabetical order', async () => {
   const store = new SqliteStore(database());
   await store.initialize();
