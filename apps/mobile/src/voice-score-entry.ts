@@ -91,7 +91,12 @@ export function decodeVoiceModelRows(
   subjects: VoiceSubject[],
   nicknames: Record<string, string> = {},
 ): VoiceDraftRow[] {
-  for (const candidate of [result.content, result.text]) {
+  // Qwen can produce a ChatML role marker even when the native content parser fails.
+  const rawContent = result.text
+    .trim()
+    .replace(/^<\|im_start\|>assistant\r?\n/, '')
+    .replace(/<\|im_end\|>$/, '');
+  for (const candidate of [result.content, rawContent]) {
     if (!candidate?.trim()) continue;
     let output: unknown;
     try {
