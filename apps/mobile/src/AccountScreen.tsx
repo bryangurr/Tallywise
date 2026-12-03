@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BackHandler, Pressable, ScrollView, Text, View } from 'react-native';
+import { BackHandler, Pressable, Text, View } from 'react-native';
 import { emailCooldownRemaining, emailCooldownUntil, normalizeEmail } from './email-code';
 import {
   accountSyncFailed,
@@ -9,6 +9,7 @@ import {
   initialAccountSignInState,
 } from './account-sign-in';
 import type { Runtime } from './runtime';
+import { BackSwipeScrollView } from './BackSwipe';
 import { AppearanceSettings, LanguageModelSettings } from './SettingsPreferences';
 import { Button, Card, ErrorText, Field, message, styles } from './ui';
 
@@ -149,7 +150,8 @@ export function AccountScreen({
   }
 
   return (
-    <ScrollView
+    <BackSwipeScrollView
+      onBack={signIn.enteringCode && !signIn.signedIn ? changeEmail : undefined}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
@@ -234,6 +236,6 @@ export function AccountScreen({
       </Text>
       <AppearanceSettings />
       <LanguageModelSettings />
-    </ScrollView>
+    </BackSwipeScrollView>
   );
 }

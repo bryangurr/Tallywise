@@ -10,6 +10,8 @@ import { Button, colors, ErrorText, KeyboardAvoidingSurface, message, styles } f
 import { SetupScreen } from './SetupScreen';
 import { GameScreen } from './GameScreen';
 import { GameCard } from './GameCard';
+import { BackSwipe } from './BackSwipe';
+import { confirmOngoingGameDeletion } from './confirm-game-deletion';
 import { GamePreview } from './GamePreview';
 import { JoinScreen } from './JoinScreen';
 import { AccountScreen } from './AccountScreen';
@@ -100,7 +102,7 @@ export default function App({
             runtime={runtime}
             gameId={gameId}
             online={online}
-            onBack={() => setGameId(null)}
+            onBack={() => setGameId((current) => (current === gameId ? null : current))}
             onRequestSignIn={() => {
               setPendingShareGameId(gameId);
               setGameId(null);
@@ -200,25 +202,10 @@ function Library({
     });
   }, [runtime]);
   const library = deriveLibraryView(games, !loaded);
-  const confirmDelete = (record: SavedGame) => {
-    const shared = record.game.shared;
-    Alert.alert(
-      'Delete this game?',
-      `${shared ? (online ? 'This shared game will be permanently removed for everyone. ' : 'This shared game will be removed for everyone after your deletion syncs. ') : ''}${(shared || record.cloud) && !online ? 'Your deletion will be saved on this device until you reconnect. ' : ''}This cannot be undone.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete game',
-          style: 'destructive',
-          onPress: () => {
-            void runtime.sessions
-              .deleteGame(record.game.id, { offline: !online })
-              .catch((error) => Alert.alert('Could not delete game', message(error)));
-          },
-        },
-      ],
+  const confirmDelete = (record: SavedGame) =>
+    confirmOngoingGameDeletion(record, online, () =>
+      runtime.sessions.deleteGame(record.game.id, { offline: !online }),
     );
-  };
   const visibleGames =
     gameFilter === 'past'
       ? library.past
@@ -242,6 +229,7 @@ function Library({
     setSelectedGameIds(null);
     setGameFilter(filter);
   };
+  const goToMyGames = () => showGames('home');
   const deleteSelectedGames = async () => {
     setDeletingGames(true);
     try {
@@ -382,7 +370,7 @@ function Library({
             small
             secondary
             disabled={deletingGames}
-            onPress={() => showGames('home')}
+            onPress={goToMyGames}
           />
           {gamesHeader}
           {gameCards}
@@ -392,7 +380,12 @@ function Library({
   );
   return (
     <>
-      {list}
+      <BackSwipe
+        onBack={gameFilter !== 'home' && !deletingGames ? goToMyGames : undefined}
+        blocked={Boolean(previewGame)}
+      >
+        {list}
+      </BackSwipe>
       {previewGame && (
         <GamePreview game={previewGame.game} onClose={() => setPreviewGameId(null)} />
       )}
