@@ -7,7 +7,7 @@ import {
   SupabaseTransport,
   type Preset,
 } from '@tallywise/client';
-import type { Game } from '@tallywise/domain';
+import { GameError, type Game } from '@tallywise/domain';
 import { verifyThenSync } from './sign-in-flow';
 import { createPresetDeletion } from './preset-deletion';
 
@@ -67,11 +67,19 @@ export async function openRuntime() {
     }
     if (!session) throw new Error('Guest sign-in could not be created.');
     if (sessions.actor.identityId !== session.user.id)
-      await sessions.migrateIdentity(session.user.id);
+      await sessions.migrateIdentity(session.user.id, {
+        retainCloudOwnership: session.user.is_anonymous,
+      });
     return session;
   }
   async function restoreCloud() {
     if (!client) return;
+    const { data, error } = await client.auth.getSession();
+    if (error) throw error;
+    const user = data.session?.user;
+    if (user?.is_anonymous && user.id !== sessions.actor.identityId)
+      await sessions.migrateIdentity(user.id, { retainCloudOwnership: true });
+    if (!user || user.id !== sessions.actor.identityId) return;
     const games = await client.from('games').select('state');
     if (games.error) throw games.error;
     const local = await sessions.list();
@@ -183,7 +191,12 @@ export async function openRuntime() {
     for (const record of await sessions.list())
       if (record.game.hostId === session.user.id) {
         await sessions.backup(record.game.id);
-        await sessions.sync(record.game.id);
+        try {
+          await sessions.sync(record.game.id);
+        } catch (error) {
+          // Sync has already saved the current editor and retained the prior queue for review.
+          if (!(error instanceof GameError && error.code === 'editor_changed')) throw error;
+        }
       }
     await restoreCloud();
   }
@@ -204,7 +217,7 @@ export async function openRuntime() {
     const guest = await client.auth.signInAnonymously();
     if (guest.error) throw guest.error;
     if (!guest.data.user) throw new Error('Guest sign-in could not be created.');
-    await sessions.migrateIdentity(guest.data.user.id);
+    await sessions.migrateIdentity(guest.data.user.id, { retainCloudOwnership: true });
     await SecureStore.deleteItemAsync('tallywise.guestProof');
   }
   return {

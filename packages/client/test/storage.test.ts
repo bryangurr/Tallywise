@@ -385,6 +385,81 @@ it('keeps a cloud game saved when the server rejects deletion', async () => {
   expect((await sessions.list()).map(({ game: saved }) => saved.id)).toEqual([game.id]);
 });
 
+it('requires a connection for the whole batch when a Past shared game is selected', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const shared = createGame({ name: 'Shared Past game' }, actor);
+  const deleteRemote = vi.fn<Transport['delete']>().mockResolvedValue(undefined);
+  const sessions = new GameSessions(store, actor, {
+    publish: async (record) => record.game,
+    fetch: async () => shared,
+    mutate: async () => shared,
+    sync: async () => ({ game: shared, plan: null }),
+    resolve: async () => shared,
+    join: async () => ({ game: null, gameId: shared.id }),
+    delete: deleteRemote,
+  });
+  const local = await sessions.create({ name: 'Local game' });
+  await sessions.cacheRemote({ ...shared, shared: true, lifecycle: 'confirmed' });
+
+  await expect(sessions.deleteGames([local.id, shared.id], { online: false })).rejects.toThrow(
+    'Connect to the internet to delete the selected games.',
+  );
+  expect(deleteRemote).not.toHaveBeenCalled();
+  expect(await sessions.list()).toHaveLength(2);
+  expect(await sessions.hasPendingDeletions()).toBe(false);
+
+  const localPast = await sessions.create({ name: 'Local Past game' });
+  await sessions.dispatch(localPast.id, { type: 'confirm', basis: 'no_winner' });
+  await expect(sessions.deleteGames([local.id, localPast.id], { online: false })).resolves.toEqual({
+    deletedIds: [local.id, localPast.id],
+    failures: [],
+  });
+  await expect(sessions.deleteGames([shared.id], { online: true })).resolves.toEqual({
+    deletedIds: [shared.id],
+    failures: [],
+  });
+  expect(deleteRemote).toHaveBeenCalledExactlyOnceWith(shared.id, actor, 'confirmed');
+  await sessions.cacheRemote({ ...shared, shared: true, lifecycle: 'confirmed' });
+  expect(await sessions.list()).toEqual([]);
+});
+
+it('reports a failed shared deletion and leaves that game available to retry', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const shared = createGame({ name: 'Shared game' }, actor);
+  const deleteRemote = vi
+    .fn<Transport['delete']>()
+    .mockRejectedValue(new Error('Connection lost.'));
+  const sessions = new GameSessions(store, actor, {
+    publish: async (record) => record.game,
+    fetch: async () => shared,
+    mutate: async () => shared,
+    sync: async () => ({ game: shared, plan: null }),
+    resolve: async () => shared,
+    join: async () => ({ game: null, gameId: shared.id }),
+    delete: deleteRemote,
+  });
+  const local = await sessions.create({ name: 'Local game' });
+  await sessions.cacheRemote({ ...shared, shared: true });
+
+  await expect(sessions.deleteGames([local.id, shared.id], { online: true })).resolves.toEqual({
+    deletedIds: [local.id],
+    failures: [{ gameId: shared.id, gameName: 'Shared game', message: 'Connection lost.' }],
+  });
+  expect((await sessions.list()).map(({ game }) => game.id)).toEqual([shared.id]);
+  expect(await sessions.hasPendingDeletions()).toBe(false);
+
+  deleteRemote.mockResolvedValue(undefined);
+  await expect(sessions.deleteGames([shared.id], { online: true })).resolves.toEqual({
+    deletedIds: [shared.id],
+    failures: [],
+  });
+  expect(await sessions.list()).toEqual([]);
+});
+
 it('queues an online deletion after a transient server failure', async () => {
   const store = new SqliteStore(database());
   await store.initialize();

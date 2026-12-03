@@ -19,7 +19,12 @@ export interface GameRepository {
   findInvitation(code: string): Promise<Game | null>;
   commit(game: Game, expectedRevision: number, plan?: ReconciliationPlan | null): Promise<boolean>;
   plan(id: string): Promise<ReconciliationPlan | null>;
-  delete(id: string, hostId: string, expectedRevision: number): Promise<boolean>;
+  delete(
+    id: string,
+    hostId: string,
+    expectedRevision: number,
+    lifecycle: Game['lifecycle'],
+  ): Promise<boolean>;
 }
 export class GameServer {
   constructor(private repository: GameRepository) {}
@@ -46,12 +51,18 @@ export class GameServer {
     ensure(canRead(game, actor.identityId), 'forbidden', 'You are not a member of this game.');
     return game;
   }
-  async delete(gameId: string, actor: Actor) {
+  async delete(gameId: string, actor: Actor, lifecycle: Game['lifecycle'] = 'active') {
     const game = await this.load(gameId);
     ensure(game.hostId === actor.identityId, 'forbidden', 'Only the host can delete this game.');
-    ensure(game.lifecycle === 'active', 'invalid_state', 'Only Ongoing games can be deleted.');
     ensure(
-      await this.repository.delete(gameId, actor.identityId, game.revision),
+      game.lifecycle === lifecycle,
+      'invalid_state',
+      lifecycle === 'active'
+        ? 'Only Ongoing games can be deleted.'
+        : 'Only Past games can be deleted.',
+    );
+    ensure(
+      await this.repository.delete(gameId, actor.identityId, game.revision, lifecycle),
       'conflict',
       'This game changed. Refresh before deleting.',
     );

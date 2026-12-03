@@ -22,9 +22,15 @@ function repository(): GameRepository {
       return true;
     },
     plan: async (id) => structuredClone(plans.get(id) ?? null),
-    delete: async (id, hostId, expectedRevision) => {
+    delete: async (id, hostId, expectedRevision, lifecycle) => {
       const game = games.get(id);
-      if (!game || game.hostId !== hostId || game.revision !== expectedRevision) return false;
+      if (
+        !game ||
+        game.hostId !== hostId ||
+        game.revision !== expectedRevision ||
+        game.lifecycle !== lifecycle
+      )
+        return false;
       games.delete(id);
       return true;
     },
@@ -65,6 +71,34 @@ it('rejects deletion after a game is no longer Ongoing', async () => {
   await expect(server.delete(game.id, host)).rejects.toThrow('Only Ongoing games can be deleted.');
   expect((await server.fetch(game.id, host)).lifecycle).toBe('confirmed');
 });
+it('deletes a Past shared game for everyone only when the Host requests its lifecycle', async () => {
+  const server = new GameServer(repository());
+  const host = { identityId: 'past-host', deviceId: 'phone', epoch: 1 };
+  const guest = { identityId: 'past-guest', deviceId: 'guest-phone', epoch: 1 };
+  const game = await server.publish('past-shared-delete', { players: ['Ada'] }, [], host);
+  await server.join(game.invitation, 'Guest', 'spectator', guest, 'join-past-delete');
+
+  await expect(server.delete(game.id, host, 'confirmed')).rejects.toThrow(
+    'Only Past games can be deleted.',
+  );
+  await server.mutate(
+    game.id,
+    {
+      id: 'confirm-past-delete',
+      at: new Date().toISOString(),
+      command: { type: 'confirm', basis: 'no_winner' },
+    },
+    host,
+  );
+  await expect(server.delete(game.id, guest, 'confirmed')).rejects.toThrow(
+    'Only the host can delete this game.',
+  );
+  expect((await server.fetch(game.id, guest)).lifecycle).toBe('confirmed');
+  await server.delete(game.id, host, 'confirmed');
+  await expect(server.fetch(game.id, host)).rejects.toThrow('Game not found.');
+  await expect(server.fetch(game.id, guest)).rejects.toThrow('Game not found.');
+});
+
 it('enforces identity and permissions on server mutations even when bypassing the app', async () => {
   const server = new GameServer(repository());
   const host = { identityId: 'host', deviceId: 'phone', epoch: 1 };

@@ -10,11 +10,13 @@ export function GameCard({
   onOpen,
   onPreview,
   onDelete,
+  selection,
 }: {
   record: SavedGame;
   onOpen: (id: string) => void;
   onPreview?: (id: string) => void;
   onDelete?: () => void;
+  selection?: { checked: boolean; disabled: boolean; hostOnly: boolean };
 }) {
   const { game } = record;
   const [gestures] = useState(() => new GameCardGestures());
@@ -119,7 +121,11 @@ export function GameCard({
       )}
       <Animated.View style={{ transform: [{ translateX: deletable ? translation : 0 }] }}>
         <Pressable
-          accessibilityRole="button"
+          accessibilityRole={selection ? 'checkbox' : 'button'}
+          accessibilityState={
+            selection ? { checked: selection.checked, disabled: selection.disabled } : undefined
+          }
+          disabled={selection?.disabled}
           accessibilityActions={
             onPreview ? [{ name: 'longpress', label: 'Preview standings' }] : undefined
           }
@@ -133,17 +139,34 @@ export function GameCard({
                 }
               : undefined
           }
-          onAccessibilityTap={activateCard}
+          onAccessibilityTap={selection?.disabled ? undefined : activateCard}
           onPress={() => {
             if (gestures.canPress()) activateCard();
           }}
         >
           <Card>
-            <Text style={styles.heading}>{game.name}</Text>
-            <Text style={styles.muted}>
-              {count} {noun}
-              {count === 1 ? '' : 's'}
-            </Text>
+            <View style={[styles.between, { flexWrap: 'nowrap' }]}>
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={styles.heading}>{game.name}</Text>
+                <Text style={styles.muted}>
+                  {count} {noun}
+                  {count === 1 ? '' : 's'}
+                </Text>
+                {selection?.hostOnly && (
+                  <Text style={styles.muted}>Only the Host can delete this game.</Text>
+                )}
+              </View>
+              {selection && (
+                <SymbolView
+                  name={{
+                    ios: selection.checked ? 'checkmark.circle.fill' : 'circle',
+                    android: selection.checked ? 'check_circle' : 'radio_button_unchecked',
+                  }}
+                  size={24}
+                  tintColor={selection.checked ? colors.primary : colors.ink}
+                />
+              )}
+            </View>
           </Card>
         </Pressable>
       </Animated.View>
