@@ -143,7 +143,7 @@ export function applyOperation(input: Game, actor: Actor, raw: unknown): Game {
     ensure(
       actor.deviceId === input.editor.deviceId && actor.epoch === input.editor.epoch,
       'editor_changed',
-      'Another device is editing this game. Unsynced changes need review.',
+      'Another device is editing this game.',
     );
   const publicCommands = ['join', 'score', 'player', 'team'];
   ensure(host || publicCommands.includes(command.type), 'forbidden', 'Only the host can do that.');

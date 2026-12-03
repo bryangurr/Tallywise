@@ -46,7 +46,7 @@ export interface GameDeletionRejection {
   message: string;
 }
 type DeletionResult =
-  { kind: 'deleted' } | { kind: 'rejected'; error: GameError } | { kind: 'retry' };
+  { kind: 'deleted' } | { kind: 'rejected'; error: GameError } | { kind: 'retry'; error: unknown };
 export type SavedPlayerSort = 'recent' | 'alphabetical';
 export interface Transport {
   invitation?(code: string): Promise<{
@@ -56,7 +56,7 @@ export interface Transport {
   }>;
   publish(record: SavedGame, actor: Actor, share?: boolean): Promise<Game>;
   fetch(gameId: string): Promise<Game>;
-  delete(gameId: string, actor: Actor): Promise<void>;
+  delete(gameId: string, actor: Actor, lifecycle?: Game['lifecycle']): Promise<void>;
   mutate(gameId: string, operation: Operation, actor: Actor): Promise<Game>;
   sync(record: SavedGame, actor: Actor): Promise<{ game: Game; plan: ReconciliationPlan | null }>;
   resolve(gameId: string, decisions: Record<string, Resolution>, actor: Actor): Promise<Game>;
@@ -70,6 +70,7 @@ export interface Transport {
 }
 export class GameSessions {
   private listeners = new Set<() => void>();
+  private deletedGameIds = new Set<string>();
   private pending: Promise<unknown> = Promise.resolve();
   constructor(
     private store: Store,
@@ -134,11 +135,15 @@ export class GameSessions {
     this.pending = next.catch(() => {});
     return next;
   }
-  private async remoteDeletionResult(gameId: string): Promise<DeletionResult> {
+  private async remoteDeletionResult(
+    gameId: string,
+    lifecycle?: Game['lifecycle'],
+  ): Promise<DeletionResult> {
     const transport = this.transport;
     ensure(transport, 'offline', 'Connect to delete this game.');
     try {
-      await transport.delete(gameId, this.actor);
+      if (lifecycle) await transport.delete(gameId, this.actor, lifecycle);
+      else await transport.delete(gameId, this.actor);
       return { kind: 'deleted' };
     } catch (error) {
       if (error instanceof GameError && error.code === 'not_found') {
@@ -150,7 +155,7 @@ export class GameSessions {
       ) {
         return { kind: 'rejected', error };
       }
-      return { kind: 'retry' };
+      return { kind: 'retry', error };
     }
   }
   private async applyDeletionResult(
@@ -159,9 +164,7 @@ export class GameSessions {
     source: 'online' | 'sync',
   ) {
     if (result.kind === 'deleted') {
-      await this.store.remove('game:' + gameId);
-      await this.store.remove('deletion:' + gameId);
-      await this.clearVoiceNicknames(gameId);
+      await this.removeSavedGame(gameId);
       this.notify();
     } else if (result.kind === 'retry' && source === 'online') {
       await this.store.set([
@@ -174,27 +177,30 @@ export class GameSessions {
     }
     return result;
   }
-  async list() {
-    const tombstones = await this.pendingDeletionIds();
-    const records = (await this.store.list<SavedGame>('game:')).filter(
-      (record) => record.ownerId === this.actor.identityId && !tombstones.has(record.game.id),
-    );
-    const migrationTime = new Date().toISOString();
-    const migrated = records.map((record) => {
-      // Older saves have no creation timestamp; use their earliest known activity or this read time.
-      const createdAt = record.createdAt ?? earliestGameActivity(record.game) ?? migrationTime;
-      const lastActivityAt = record.lastActivityAt ?? latestGameActivity(record.game) ?? createdAt;
-      return record.createdAt && record.lastActivityAt
-        ? record
-        : { ...record, createdAt, lastActivityAt };
-    });
-    const changed = migrated.filter((record, index) => record !== records[index]);
-    if (changed.length) {
-      await this.store.set(
-        changed.map((record) => ({ key: 'game:' + record.game.id, value: record })),
+  list() {
+    return this.serial(async () => {
+      const tombstones = await this.pendingDeletionIds();
+      const records = (await this.store.list<SavedGame>('game:')).filter(
+        (record) => record.ownerId === this.actor.identityId && !tombstones.has(record.game.id),
       );
-    }
-    return migrated;
+      const migrationTime = new Date().toISOString();
+      const migrated = records.map((record) => {
+        // Older saves have no creation timestamp; use their earliest known activity or this read time.
+        const createdAt = record.createdAt ?? earliestGameActivity(record.game) ?? migrationTime;
+        const lastActivityAt =
+          record.lastActivityAt ?? latestGameActivity(record.game) ?? createdAt;
+        return record.createdAt && record.lastActivityAt
+          ? record
+          : { ...record, createdAt, lastActivityAt };
+      });
+      const changed = migrated.filter((record, index) => record !== records[index]);
+      if (changed.length) {
+        await this.store.set(
+          changed.map((record) => ({ key: 'game:' + record.game.id, value: record })),
+        );
+      }
+      return migrated;
+    });
   }
   async resume(id: string) {
     const record = await this.store.get<SavedGame>('game:' + id);
@@ -236,11 +242,58 @@ export class GameSessions {
         if (result.kind === 'retry') return;
         return;
       }
-      await this.store.remove('game:' + gameId);
-      await this.store.remove('deletion:' + gameId);
-      await this.clearVoiceNicknames(gameId);
+      await this.removeSavedGame(gameId);
       this.notify();
     });
+  }
+  deleteGames(gameIds: readonly string[], options: { online: boolean }) {
+    return this.serial(async () => {
+      const records = await Promise.all([...new Set(gameIds)].map((gameId) => this.resume(gameId)));
+      ensure(
+        records.every(({ game }) => game.hostId === this.actor.identityId),
+        'forbidden',
+        'Only the Host can delete a game.',
+      );
+      ensure(
+        !records.some(({ game, cloud }) => game.shared || cloud) ||
+          (options.online && this.transport),
+        'offline',
+        'Connect to the internet to delete the selected games.',
+      );
+
+      const deletedIds: string[] = [];
+      const failures: GameDeletionRejection[] = [];
+      for (const { game, cloud } of records) {
+        let serverDeleted = false;
+        try {
+          if (game.shared || cloud) {
+            const result = await this.remoteDeletionResult(game.id, game.lifecycle);
+            if (result.kind !== 'deleted') throw result.error;
+            serverDeleted = true;
+          }
+          await this.removeSavedGame(game.id);
+          deletedIds.push(game.id);
+        } catch (error) {
+          failures.push({
+            gameId: game.id,
+            gameName: game.name,
+            message: serverDeleted
+              ? 'The server copy is gone. Retry to remove the copy from this device.'
+              : error instanceof Error
+                ? error.message
+                : 'Could not delete this game.',
+          });
+        }
+      }
+      if (deletedIds.length) this.notify();
+      return { deletedIds, failures };
+    });
+  }
+  private async removeSavedGame(gameId: string) {
+    await this.clearVoiceNicknames(gameId);
+    await this.store.remove('deletion:' + gameId);
+    await this.store.remove('game:' + gameId);
+    this.deletedGameIds.add(gameId);
   }
   async hasPendingDeletion(gameId: string) {
     return (await this.store.get<{ gameId: string }>('deletion:' + gameId)) !== null;
@@ -317,7 +370,24 @@ export class GameSessions {
     options: { id?: string; offline?: boolean; savePlayer?: boolean } = {},
   ) {
     return this.serial(async () => {
-      const record = await this.resume(gameId);
+      let record = await this.resume(gameId);
+      const transport = this.transport;
+      if (
+        transport &&
+        !options.offline &&
+        command.type !== 'takeover' &&
+        (record.cloud || record.game.shared) &&
+        record.game.hostId === this.actor.identityId &&
+        record.game.editor.deviceId !== this.actor.deviceId &&
+        !record.queue.length &&
+        !record.reviewQueue?.length &&
+        !record.game.reconciling
+      ) {
+        // The account's library can become visible before sign-in refreshes its cached editor.
+        const game = await transport.fetch(gameId);
+        record = { ...record, game, base: game, syncError: null };
+        await this.save(record);
+      }
       const actor = { ...this.actor, epoch: record.game.editor.epoch };
       const operation = operationSchema.parse({
         id: options.id ?? crypto.randomUUID(),
@@ -506,16 +576,19 @@ export class GameSessions {
     ensure(this.transport?.invitation, 'unconfigured', 'Configure Supabase to join games.');
     return this.transport.invitation(code.trim().toUpperCase());
   }
-  async cacheRemote(game: Game) {
-    if (await this.hasPendingDeletion(game.id)) return;
-    await this.save({
-      game,
-      base: game,
-      queue: [],
-      cloud: true,
-      setup: { name: game.name },
-      ownerId: this.actor.identityId,
-      syncError: null,
+  cacheRemote(game: Game) {
+    return this.serial(async () => {
+      // An account refresh can deliver a snapshot taken before a deletion succeeded.
+      if (this.deletedGameIds.has(game.id) || (await this.hasPendingDeletion(game.id))) return;
+      await this.save({
+        game,
+        base: game,
+        queue: [],
+        cloud: true,
+        setup: { name: game.name },
+        ownerId: this.actor.identityId,
+        syncError: null,
+      });
     });
   }
   backup(gameId: string) {
@@ -701,14 +774,17 @@ export class GameSessions {
       this.notify();
     });
   }
-  migrateIdentity(identityId: string) {
+  migrateIdentity(identityId: string, options: { retainCloudOwnership?: boolean } = {}) {
     return this.serial(async () => {
       if (identityId === this.actor.identityId) return;
       // Union records by stable ID; never replace the destination account's existing items.
+      // On sign-out, keep account backups and their outboxes under the original identity.
       // Migrate tombstoned sessions too: a later permanent deletion rejection must restore them
       // under the new identity instead of stranding the saved record under the previous owner.
       const games = (await this.store.list<SavedGame>('game:')).filter(
-        (record) => record.ownerId === this.actor.identityId,
+        (record) =>
+          record.ownerId === this.actor.identityId &&
+          (!options.retainCloudOwnership || (!record.cloud && !record.game.shared)),
       );
       const presets = await this.presets();
       const previous = this.actor.identityId;

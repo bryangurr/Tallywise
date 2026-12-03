@@ -154,10 +154,15 @@ export function GameScreen({
           .maybeSingle();
         if (!stopped) setHostSeen(presence.data?.last_seen ?? null);
         const saved = await runtime.sessions.resume(gameId);
-        if (saved.game.hostId === runtime.sessions.actor.identityId)
+        const actor = runtime.sessions.actor;
+        if (
+          !stopped &&
+          saved.game.hostId === actor.identityId &&
+          saved.game.editor.deviceId === actor.deviceId
+        )
           await runtime.client!.rpc('host_heartbeat', {
             game_key: gameId,
-            device_id: runtime.sessions.actor.deviceId,
+            device_id: actor.deviceId,
             editor_epoch: saved.game.editor.epoch,
           });
       } catch (error) {
@@ -469,7 +474,6 @@ export function GameScreen({
                   <Controls
                     game={game}
                     actorId={runtime.sessions.actor.identityId}
-                    deviceId={runtime.sessions.actor.deviceId}
                     dispatch={(command) => run(() => dispatch(command))}
                     onAddPlayer={addPlayer}
                     section={
@@ -590,6 +594,20 @@ export function GameScreen({
           )}
           {record.queue.length > 0 && (game.shared || record.cloud) && (
             <Text style={styles.muted}>{record.queue.length} changes waiting to sync</Text>
+          )}
+          {host && game.editor.deviceId !== runtime.sessions.actor.deviceId && (
+            <Card>
+              <Text style={styles.heading}>Another device is editing</Text>
+              <Text style={styles.muted}>
+                Taking over can leave unsynced changes on the other device. Those changes stay
+                available for review there.
+              </Text>
+              <Button
+                title="Take over on this device"
+                disabled={!online}
+                onPress={() => run(() => dispatch({ type: 'takeover', acknowledgeUnsynced: true }))}
+              />
+            </Card>
           )}
           {!!record.reviewQueue?.length && (
             <Card>
