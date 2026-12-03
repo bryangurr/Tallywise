@@ -76,7 +76,7 @@ it('prevents a download that is starting from putting back a removed model', asy
 });
 
 it('turns a local recording into review rows when the default chat format has no usable content', async () => {
-  // Captured from the cached Qwen model with six synthetic spoken scores.
+  // Captured from the cached Qwen model on an iOS Simulator with six synthetic spoken scores.
   const defaultOutput = `<|im_start|>assistant
 {
   "entries": [
@@ -106,11 +106,7 @@ it('turns a local recording into review rows when the default chat format has no
     }
   ]
 }`;
-  const plainOutput =
-    '{"entries":[{"spokenName":"Alex","value":1},{"spokenName":"Sam","value":-2},{"spokenName":"Morgan","value":3},{"spokenName":"Riley","value":-4},{"spokenName":"Casey","value":5},{"spokenName":"Jordan","value":-6}]}';
-  complete.mockImplementationOnce(async ({ force_pure_content }) =>
-    force_pure_content ? { text: plainOutput, content: plainOutput } : { text: defaultOutput },
-  );
+  complete.mockResolvedValueOnce({ text: defaultOutput, tokens_predicted: 133 });
   await downloadLocalVoiceModel(() => {});
   try {
     const subjects = 'Alex Sam Morgan Riley Casey Jordan'.split(' ').map((name) => ({
