@@ -88,6 +88,44 @@ export class GameSessions {
   async setPreference<T>(key: string, value: T) {
     await this.store.set([{ key: 'preference:' + key, value }]);
   }
+  async voiceNicknames(gameId: string): Promise<Record<string, string>> {
+    const aliases =
+      (await this.store.get<Record<string, string>>(`voice-nicknames:${gameId}`)) ?? {};
+    const record = await this.resume(gameId);
+    const subjects = new Set(
+      [...record.game.players, ...record.game.teams].map((subject) => subject.id),
+    );
+    return Object.fromEntries(
+      Object.entries(aliases).filter(([, subjectId]) => subjects.has(subjectId)),
+    );
+  }
+  async rememberVoiceNickname(gameId: string, nickname: string, subjectId: string) {
+    const record = await this.resume(gameId);
+    ensure(
+      record.game.hostId === this.actor.identityId,
+      'forbidden',
+      'Only the Host can remember a voice nickname.',
+    );
+    ensure(
+      [...record.game.players, ...record.game.teams].some((subject) => subject.id === subjectId),
+      'not_found',
+      'Choose a current Player or Team for this nickname.',
+    );
+    const key = nickname
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLocaleLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+    ensure(key.length > 0, 'invalid_input', 'Enter a nickname before saving it.');
+    const aliases =
+      (await this.store.get<Record<string, string>>(`voice-nicknames:${gameId}`)) ?? {};
+    aliases[key] = subjectId;
+    await this.store.set([{ key: `voice-nicknames:${gameId}`, value: aliases }]);
+  }
+  private async clearVoiceNicknames(gameId: string) {
+    await this.store.remove(`voice-nicknames:${gameId}`);
+  }
   private notify() {
     for (const listener of this.listeners) listener();
   }
@@ -123,6 +161,7 @@ export class GameSessions {
     if (result.kind === 'deleted') {
       await this.store.remove('game:' + gameId);
       await this.store.remove('deletion:' + gameId);
+      await this.clearVoiceNicknames(gameId);
       this.notify();
     } else if (result.kind === 'retry' && source === 'online') {
       await this.store.set([
@@ -199,6 +238,7 @@ export class GameSessions {
       }
       await this.store.remove('game:' + gameId);
       await this.store.remove('deletion:' + gameId);
+      await this.clearVoiceNicknames(gameId);
       this.notify();
     });
   }
@@ -240,6 +280,7 @@ export class GameSessions {
       const record = await this.store.get<SavedGame>('game:' + gameId);
       if (!record || (!record.cloud && !record.game.shared)) return;
       await this.store.remove('game:' + gameId);
+      await this.clearVoiceNicknames(gameId);
       this.notify();
     });
   }
