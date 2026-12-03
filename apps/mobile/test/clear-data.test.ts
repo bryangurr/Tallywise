@@ -157,6 +157,43 @@ it('clears only the selected Past games and cloud presets for Server', async () 
   expect((await sessions.renamePreset(preset.id, 'New rules')).deviceOnly).toBeUndefined();
 });
 
+it('keeps an unshared backed-up game and its queued score when clearing the Server only', async () => {
+  const { sessions, clearData, fetch } = setup();
+  const game = await sessions.create({ name: 'At home', players: ['Ada'] });
+  fetch.mockImplementation(async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/games'))
+      return Response.json(url.searchParams.has('id') ? [] : [{ id: game.id, name: game.name }]);
+    const { action } = JSON.parse(String(init?.body));
+    if (action === 'fetch') return Response.json(game);
+    if (action === 'delete_scoped') return Response.json({ deleted: true });
+    throw new Error(`Unexpected request ${action}`);
+  });
+  await sessions.backup(game.id);
+  const score = {
+    type: 'score',
+    subjectId: game.players[0]!.id,
+    trackerId: game.settings.primaryTrackerId,
+    value: 4,
+  } as const;
+  await sessions.dispatch(game.id, score, { id: 'device-score', offline: true });
+
+  await expect(clearData(['ongoing'], 'server', { online: true })).resolves.toEqual([]);
+
+  expect((await sessions.resume(game.id)).game.scores.map(({ value }) => value)).toEqual([4]);
+  expect((await sessions.resume(game.id)).queue.map(({ id }) => id)).toEqual(['device-score']);
+  fetch.mockClear();
+  await sessions.cacheRemote(game, { restoring: true });
+  await sessions.backup(game.id);
+  await sessions.dispatch(game.id, score, { id: 'another-device-score' });
+  await sessions.backup(game.id);
+  expect(fetch).not.toHaveBeenCalled();
+  expect((await sessions.resume(game.id)).game.scores.map(({ value }) => value)).toEqual([4, 4]);
+
+  await expect(clearData(['ongoing'], 'both', { online: true })).resolves.toEqual([]);
+  expect(await sessions.list()).toEqual([]);
+});
+
 it('does not make a network request when prerequisites fail or Local is selected', async () => {
   const { sessions, clearData, fetch, getSession } = setup();
   await sessions.create({ players: ['Ada'] });

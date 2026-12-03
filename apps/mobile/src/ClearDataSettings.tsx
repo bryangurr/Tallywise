@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import NetInfo from '@react-native-community/netinfo';
+import { canReachInternet } from './network';
 import { SymbolView } from 'expo-symbols';
 import { Alert, Pressable, Text, View } from 'react-native';
 import { useAppState } from './AppState';
@@ -51,7 +52,7 @@ export function ClearDataSettings({ runtime, signedIn }: { runtime: Runtime; sig
     try {
       const network = location === 'local' ? null : await NetInfo.fetch();
       const failures = await runtime.clearData(selection, location, {
-        online: network?.isConnected === true && network.isInternetReachable !== false,
+        online: canReachInternet(network),
       });
       if (failures.length) {
         setError(

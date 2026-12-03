@@ -77,7 +77,9 @@ export function createClearData(
             const lifecycle = category === 'ongoing' ? 'active' : 'confirmed';
             const games = accountId ? await accountGames(client!, accountId, lifecycle) : [];
             const rejected = accountId
-              ? await sessions.deleteCloudGames(games, lifecycle, accountId)
+              ? await sessions.deleteCloudGames(games, lifecycle, accountId, {
+                  keepDeviceCopies: location === 'server',
+                })
               : [];
             failures.push(
               ...rejected.map(({ gameName, message }) => `${label} · ${gameName}: ${message}`),

@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { Alert, AppState, useColorScheme } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
+import { canReachInternet } from './network';
 import type { Game } from '@tallywise/domain';
 import type { Preset } from '@tallywise/client';
 import type { ThemeMode } from '@tallywise/theme';
@@ -102,9 +103,7 @@ export function AppStateProvider({ children }: PropsWithChildren) {
         setError(null, 'runtime');
       })
       .catch((error) => setError(message(error), 'runtime'));
-    return NetInfo.addEventListener((state) =>
-      setOnline(Boolean(state.isConnected && state.isInternetReachable !== false)),
-    );
+    return NetInfo.addEventListener((state) => setOnline(canReachInternet(state)));
   }, []);
   useEffect(() => {
     if (!runtime?.client) return;
@@ -126,9 +125,16 @@ export function AppStateProvider({ children }: PropsWithChildren) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let retryCount = 0;
     const retry = async () => {
-      if (cancelled || !authorized || retrying) return;
+      if (cancelled || retrying) return;
       retrying = true;
       try {
+        if (!(await runtime.sessions.hasPendingDeletions())) {
+          retryCount = 0;
+          return;
+        }
+        const { data, error } = await runtime.client!.auth.getSession();
+        if (error) throw error;
+        if (data.session?.user.id !== runtime.sessions.actor.identityId) return;
         const rejected = await runtime.sessions.syncPendingDeletions();
         setError(null, 'pending-deletions');
         for (const deletion of rejected)
@@ -155,7 +161,7 @@ export function AppStateProvider({ children }: PropsWithChildren) {
       }
     };
     const unsubscribe = runtime.sessions.subscribe(() => {
-      if (authorized && !timer) {
+      if (!timer) {
         retryCount = 0;
         void retry();
       }

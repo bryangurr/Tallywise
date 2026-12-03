@@ -134,7 +134,7 @@ export function GameScreen({
     });
   }, [gameId, runtime]);
   useEffect(() => {
-    if (!record || record.cloud || !runtime.client || !online) return;
+    if (!record || record.cloud || record.deviceOnly || !runtime.client || !online) return;
     void runtime.client.auth
       .getSession()
       .then(async ({ data }) => {
@@ -146,7 +146,7 @@ export function GameScreen({
           await runtime.sessions.backup(gameId);
       })
       .catch((error) => setError(message(error)));
-  }, [gameId, record?.game.id, record?.cloud, runtime, online]);
+  }, [gameId, record?.game.id, record?.cloud, record?.deviceOnly, runtime, online]);
   useEffect(() => {
     if ((!record?.game.shared && !record?.cloud) || !runtime.remote || !online) return;
     let stopped = false;

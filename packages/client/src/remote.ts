@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Actor, Game, Operation, ReconciliationPlan, Resolution } from '@tallywise/domain';
-import { GameError } from '@tallywise/domain';
+import { ensure, GameError } from '@tallywise/domain';
 import type { SavedGame, Transport } from './sessions.ts';
 
 export { createClient };
@@ -13,8 +13,8 @@ export class SupabaseTransport implements Transport {
       players: { id: string; name: string; status: string }[];
     }>({ action: 'invitation', code });
   }
-  async request<T>(body: Record<string, unknown>): Promise<T> {
-    const { data, error } = await this.client.functions.invoke('game-api', { body });
+  async request<T>(body: Record<string, unknown>, headers?: Record<string, string>): Promise<T> {
+    const { data, error } = await this.client.functions.invoke('game-api', { body, headers });
     if (error) {
       const operation =
         typeof body.action === 'string' && /^[a-z_]+$/.test(body.action) ? body.action : 'request';
@@ -61,9 +61,18 @@ export class SupabaseTransport implements Transport {
   fetch(gameId: string) {
     return this.request<Game>({ action: 'fetch', gameId });
   }
-  async delete(gameId: string, _actor?: Actor, lifecycle?: Game['lifecycle']) {
+  async delete(gameId: string, actor: Actor, lifecycle?: Game['lifecycle']) {
+    const { data, error } = await this.client.auth.getSession();
+    if (error) throw error;
+    const session = data.session;
+    ensure(
+      session?.user.id === actor.identityId,
+      'unauthorized',
+      'Sign in as the Host to finish deleting this game.',
+    );
     await this.request<{ deleted: true }>(
       lifecycle ? { action: 'delete_scoped', gameId, lifecycle } : { action: 'delete', gameId },
+      { Authorization: 'Bearer ' + session.access_token },
     );
   }
   mutate(gameId: string, operation: Operation, actor: Actor) {

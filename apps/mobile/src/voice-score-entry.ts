@@ -1,3 +1,5 @@
+import { normalizeVoiceName } from '@tallywise/domain';
+
 export type VoiceSubject = { id: string; name: string };
 
 export function selectVoiceTranscript(results: readonly { transcript: string }[]): string {
@@ -18,12 +20,16 @@ function resolveVoiceName(
   subjects: VoiceSubject[],
   nicknames: Record<string, string>,
 ) {
-  const key = normalize(spokenName);
+  const key = normalizeVoiceName(spokenName);
   const currentSubjectIds = new Set(subjects.map(({ id }) => id));
   const aliasIds = Object.entries(nicknames)
-    .filter(([alias, subjectId]) => normalize(alias) === key && currentSubjectIds.has(subjectId))
+    .filter(
+      ([alias, subjectId]) => normalizeVoiceName(alias) === key && currentSubjectIds.has(subjectId),
+    )
     .map(([, subjectId]) => subjectId);
-  const nameIds = subjects.filter((subject) => normalize(subject.name) === key).map(({ id }) => id);
+  const nameIds = subjects
+    .filter((subject) => normalizeVoiceName(subject.name) === key)
+    .map(({ id }) => id);
   const ids = [...new Set([...aliasIds, ...nameIds])];
   return {
     subjectId: ids.length === 1 ? ids[0]! : null,
@@ -112,13 +118,6 @@ export function decodeVoiceModelRows(
   throw new Error('The model returned unreadable score data. Try recording again.');
 }
 
-const normalize = (value: string) =>
-  value
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLocaleLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function parseValue(text: string) {
@@ -137,7 +136,7 @@ export function interpretVoiceTranscript(
 ): VoiceDraftRow[] {
   const normalizedSubjects = subjects.map((subject) => ({
     ...subject,
-    normalized: normalize(subject.name),
+    normalized: normalizeVoiceName(subject.name),
   }));
   const subjectIds = new Set(subjects.map(({ id }) => id));
   const patterns = normalizedSubjects
@@ -145,7 +144,7 @@ export function interpretVoiceTranscript(
       { name: subject.name, normalized: subject.normalized, id: subject.id },
       ...Object.entries(nicknames)
         .filter(([, subjectId]) => subjectIds.has(subjectId))
-        .map(([nickname, subjectId]) => [normalize(nickname), subjectId] as const)
+        .map(([nickname, subjectId]) => [normalizeVoiceName(nickname), subjectId] as const)
         .filter(([, id]) => id === subject.id)
         .map(([name]) => ({ name, normalized: name, id: subject.id })),
     ])

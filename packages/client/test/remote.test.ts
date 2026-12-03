@@ -76,3 +76,20 @@ describe('SupabaseTransport error responses', () => {
     }
   });
 });
+
+it('does not send a queued Host deletion with a replacement Guest session', async () => {
+  const invoke = vi.fn();
+  const transport = new SupabaseTransport({
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { id: 'guest' }, access_token: 'guest-token' } },
+        error: null,
+      }),
+    },
+    functions: { invoke },
+  } as never);
+  await expect(
+    transport.delete('game', { identityId: 'host', deviceId: 'phone', epoch: 1 }),
+  ).rejects.toMatchObject({ code: 'unauthorized' });
+  expect(invoke).not.toHaveBeenCalled();
+});

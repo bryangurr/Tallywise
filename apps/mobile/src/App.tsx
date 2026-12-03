@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, Text, View } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
+import { canReachInternet } from './network';
 import { StatusBar } from 'expo-status-bar';
 import { deriveLibraryView, type SavedGame } from '@tallywise/client';
 import type { ThemeMode } from '@tallywise/theme';
@@ -236,7 +237,7 @@ function Library({
       const network = requiresInternet ? await NetInfo.fetch() : null;
       const { deletedIds, failures } = await runtime.sessions.deleteGames(
         selectedGames.map(({ game }) => game.id),
-        { online: network?.isInternetReachable === true },
+        { online: canReachInternet(network) },
       );
       setSelectedGameIds(failures.length ? failures.map(({ gameId }) => gameId) : null);
       if (failures.length) {

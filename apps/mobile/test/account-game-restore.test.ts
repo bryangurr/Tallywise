@@ -202,6 +202,41 @@ it('retains a queued score when the signed-out guest refreshes before the accoun
   expect((await server.fetch(game.id, phone)).scores.map(({ value }) => value)).toEqual([7]);
 });
 
+it('keeps a private game playable as a Guest and syncs signed-in and Guest scores after returning to the account', async () => {
+  const { runtime, server } = await accountDevice();
+  const phone = runtime.sessions.actor;
+  const game = await runtime.sessions.create({ name: 'Kitchen Table', players: ['Ada'] });
+  const score = (value: number): Operation['command'] => ({
+    type: 'score',
+    value,
+    subjectId: game.players[0]!.id,
+    trackerId: game.settings.primaryTrackerId,
+  });
+  await runtime.sessions.dispatch(game.id, score(2));
+  await runtime.sessions.backup(game.id);
+  await runtime.sessions.dispatch(game.id, score(5), { id: 'signed-in-score', offline: true });
+
+  await runtime.logOut();
+  const restarted = await openRuntime();
+  await restarted.restoreCloud();
+  const local = await restarted.sessions.resume(game.id);
+  expect(local.game.hostId).toBe(guestId);
+  expect(leaderboard(local.game)[0]?.total).toBe(7);
+  await restarted.sessions.dispatch(game.id, score(3), { id: 'guest-score', offline: true });
+  expect(leaderboard(await server.fetch(game.id, phone))[0]?.total).toBe(2);
+
+  await restarted.requestCode(email);
+  await (await restarted.verifyCode(email, '123456')).sync();
+  const restored = await restarted.sessions.resume(game.id);
+  expect(restored.game.hostId).toBe(accountId);
+  expect(leaderboard(restored.game)[0]?.total).toBe(10);
+  expect(restored.queue).toEqual([]);
+  expect(leaderboard(await server.fetch(game.id, phone))[0]?.total).toBe(10);
+  expect(
+    (await restarted.sessions.list()).filter(({ game }) => game.name === 'Kitchen Table'),
+  ).toHaveLength(1);
+});
+
 it('refreshes an older cached editor before scoring after reauthentication on the same phone', async () => {
   const { runtime, server, game, score, presence } = await accountDevice();
   const phone = runtime.sessions.actor;
