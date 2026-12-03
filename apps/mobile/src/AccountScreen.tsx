@@ -8,6 +8,7 @@ import {
   accountVerificationSucceeded,
   initialAccountSignInState,
 } from './account-sign-in';
+import { ClearDataSettings } from './ClearDataSettings';
 import type { Runtime } from './runtime';
 import { AppearanceSettings, LanguageModelSettings } from './SettingsPreferences';
 import { Button, Card, ErrorText, Field, message, styles } from './ui';
@@ -234,6 +235,7 @@ export function AccountScreen({
       </Text>
       <AppearanceSettings />
       <LanguageModelSettings />
+      <ClearDataSettings runtime={runtime} signedIn={Boolean(signIn.signedIn)} />
     </ScrollView>
   );
 }

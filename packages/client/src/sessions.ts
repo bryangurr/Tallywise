@@ -34,6 +34,8 @@ export interface Preset {
   ownerId: string;
   updatedAt: string;
   cloud: boolean;
+  // Server-only clearing keeps the device copy out of automatic backups until it is edited.
+  deviceOnly?: boolean;
   // A legacy device copy can attest to a cloud copy without knowing its account ID.
   cloudOwnerId?: string | true;
 }
@@ -291,10 +293,84 @@ export class GameSessions {
       return { deletedIds, failures };
     });
   }
+  deleteCloudGames(
+    games: readonly Pick<Game, 'id' | 'name'>[],
+    lifecycle: Game['lifecycle'],
+    accountId: string,
+  ) {
+    return this.serial(async () => {
+      ensure(
+        this.actor.identityId === accountId,
+        'forbidden',
+        'Finish syncing your signed-in account and try again.',
+      );
+      const failures: GameDeletionRejection[] = [];
+      for (const game of games) {
+        let serverDeleted = false;
+        try {
+          const result = await this.remoteDeletionResult(game.id, lifecycle);
+          if (result.kind !== 'deleted') throw result.error;
+          serverDeleted = true;
+          this.deletedGameIds.add(game.id);
+          const cached = await this.store.get<SavedGame>('game:' + game.id);
+          // Reconcile cached cloud games with the acknowledged server deletion.
+          if (cached?.ownerId === accountId && (cached.cloud || cached.game.shared)) {
+            await this.removeSavedGame(game.id);
+            this.notify();
+          }
+        } catch (error) {
+          failures.push({
+            gameId: game.id,
+            gameName: game.name,
+            message: serverDeleted
+              ? 'The server copy is gone. Could not update the cache on this device.'
+              : error instanceof Error
+                ? error.message
+                : 'Could not delete this game.',
+          });
+        }
+      }
+      return failures;
+    });
+  }
+  clearLocalGames(
+    lifecycle: Game['lifecycle'],
+    {
+      excludeIds = [],
+      ownerId = this.actor.identityId,
+    }: {
+      excludeIds?: readonly string[];
+      ownerId?: string;
+    } = {},
+  ) {
+    return this.serial(async () => {
+      this.ensureClearDataOwner(ownerId);
+      const excluded = new Set(excludeIds);
+      const records = (await this.store.list<SavedGame>('game:')).filter(
+        ({ game, ownerId }) =>
+          ownerId === this.actor.identityId &&
+          game.lifecycle === lifecycle &&
+          !excluded.has(game.id),
+      );
+      if (records.length === 0) return;
+      // Keep account copies out of automatic restore after clearing this device.
+      await this.store.set(
+        records.map(({ game }) => ({ key: 'cleared:game:' + game.id, value: true })),
+      );
+      const [key, ...otherKeys] = records.flatMap(({ game }) => gameRemovalKeys(game.id));
+      if (key) await this.store.remove(key, ...otherKeys);
+      this.notify();
+    });
+  }
+  private ensureClearDataOwner(ownerId: string) {
+    ensure(
+      this.actor.identityId === ownerId,
+      'forbidden',
+      'The account changed before the data could be cleared. Try again.',
+    );
+  }
   private async removeSavedGame(gameId: string) {
-    await this.clearVoiceNicknames(gameId);
-    await this.store.remove('deletion:' + gameId);
-    await this.store.remove('game:' + gameId);
+    await this.store.remove(...gameRemovalKeys(gameId));
     this.deletedGameIds.add(gameId);
   }
   async hasPendingDeletion(gameId: string) {
@@ -578,10 +654,12 @@ export class GameSessions {
     ensure(this.transport?.invitation, 'unconfigured', 'Configure Supabase to join games.');
     return this.transport.invitation(code.trim().toUpperCase());
   }
-  cacheRemote(game: Game) {
+  cacheRemote(game: Game, { restoring = false } = {}) {
     return this.serial(async () => {
       // An account refresh can deliver a snapshot taken before a deletion succeeded.
       if (this.deletedGameIds.has(game.id) || (await this.hasPendingDeletion(game.id))) return;
+      const cleared = 'cleared:game:' + game.id;
+      if (restoring && (await this.store.get(cleared))) return;
       await this.save({
         game,
         base: game,
@@ -591,6 +669,7 @@ export class GameSessions {
         ownerId: this.actor.identityId,
         syncError: null,
       });
+      if (!restoring && (await this.store.get(cleared))) await this.store.remove(cleared);
     });
   }
   backup(gameId: string) {
@@ -698,6 +777,7 @@ export class GameSessions {
         updatedAt: new Date().toISOString(),
         cloud: false,
         cloudOwnerId: preset.cloudOwnerId ?? (preset.cloud ? true : undefined),
+        deviceOnly: undefined,
       };
       await this.store.set([{ key: 'preset:' + id, value: renamed }]);
       this.notify();
@@ -712,14 +792,43 @@ export class GameSessions {
       this.notify();
     });
   }
-  async deletePresets(ids: readonly string[]) {
+  async deletePresets(
+    ids: readonly string[],
+    { hideFromRestore = false, ownerId }: { hideFromRestore?: boolean; ownerId?: string } = {},
+  ) {
     return this.serial(async () => {
+      if (ownerId) this.ensureClearDataOwner(ownerId);
       const selected = new Set(ids);
-      const [key, ...otherKeys] = (await this.presets())
-        .filter((preset) => selected.has(preset.id))
-        .map((preset) => 'preset:' + preset.id);
+      const presets = (await this.presets()).filter((preset) => selected.has(preset.id));
+      const [key, ...otherKeys] = presets.map((preset) => 'preset:' + preset.id);
       if (!key) return;
+      if (hideFromRestore)
+        await this.store.set(
+          presets.map((preset) => ({ key: 'cleared:preset:' + preset.id, value: true })),
+        );
       await this.store.remove(key, ...otherKeys);
+      this.notify();
+    });
+  }
+  keepPresetsOnDevice(ownerId: string) {
+    return this.serial(async () => {
+      this.ensureClearDataOwner(ownerId);
+      const presets = await this.presets();
+      if (!presets.length) return;
+      await this.store.set(
+        presets.map((preset) => ({
+          key: 'preset:' + preset.id,
+          value: {
+            ...preset,
+            cloud: false,
+            cloudOwnerId:
+              typeof preset.cloudOwnerId === 'string' && preset.cloudOwnerId !== ownerId
+                ? preset.cloudOwnerId
+                : undefined,
+            deviceOnly: true,
+          },
+        })),
+      );
       this.notify();
     });
   }
@@ -776,13 +885,22 @@ export class GameSessions {
       this.notify();
     });
   }
-  cachePreset(preset: Preset) {
+  clearSavedPlayers() {
+    return this.serial(async () => {
+      const [key, ...otherKeys] = (await this.savedPlayers()).map(({ id }) => 'player:' + id);
+      if (!key) return;
+      await this.store.remove(key, ...otherKeys);
+      this.notify();
+    });
+  }
+  cachePreset(preset: Preset, { restoring = false } = {}) {
     return this.serial(async () => {
       ensure(
         preset.ownerId === this.actor.identityId,
         'forbidden',
         'This preset belongs to another account.',
       );
+      if (restoring && (await this.store.get('cleared:preset:' + preset.id))) return;
       const current = await this.store.get<Preset>('preset:' + preset.id);
       const keepLocalEdits =
         current && !current.cloud && Date.parse(current.updatedAt) > Date.parse(preset.updatedAt);
@@ -879,6 +997,10 @@ export class GameSessions {
       (await this.store.list<{ gameId: string }>('deletion:')).map(({ gameId }) => gameId),
     );
   }
+}
+
+function gameRemovalKeys(gameId: string): [string, string, string] {
+  return ['game:' + gameId, 'deletion:' + gameId, 'voice-nicknames:' + gameId];
 }
 
 function remapOperationIdentity(

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Preset } from '@tallywise/client';
 
-type DeletionOptions = { online?: boolean };
+type DeletionOptions = { online?: boolean; expectedAccountId?: string };
 type PresetCopy = Pick<Preset, 'id' | 'cloud' | 'cloudOwnerId'>;
 
 export function createPresetDeletion(
@@ -24,11 +24,13 @@ export function createPresetDeletion(
 
   async function deleteCloudPresets(
     ids?: readonly string[],
-    { online = true }: DeletionOptions = {},
+    { online = true, expectedAccountId }: DeletionOptions = {},
   ) {
     if (!online) throw new Error('Connect to the internet to delete cloud presets.');
     const ownerId = await accountId();
     if (!ownerId) throw new Error('Sign in to delete cloud presets.');
+    if (expectedAccountId && ownerId !== expectedAccountId)
+      throw new Error('The signed-in account changed. Try again.');
     await removeCloudPresets(ownerId, ids);
   }
 

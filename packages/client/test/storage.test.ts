@@ -1046,3 +1046,42 @@ it('deletes only the selected Rule presets and can retry the same selection', as
 
   expect((await sessions.presets()).map(({ id }) => id)).toEqual([kept.id]);
 });
+
+it('clears device copies and queued changes without retiring account data or restoring cleared copies', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'account', deviceId: 'phone', epoch: 1 };
+  let sessions = new GameSessions(store, actor);
+  const shared = { ...createGame({ players: ['Ada'] }, actor, 'shared'), shared: true };
+  const past = {
+    ...createGame({ players: ['Ada'] }, actor, 'past'),
+    lifecycle: 'confirmed' as const,
+  };
+  await sessions.cacheRemote(shared);
+  await sessions.cacheRemote(past);
+  const local = await sessions.create({ players: ['Ada'] });
+  await sessions.rememberVoiceNickname(shared.id, 'A', shared.players[0]!.id);
+  await sessions.deleteGame(shared.id, { offline: true });
+  const preset = await sessions.savePreset('House rules', {});
+  await sessions.cachePreset({ ...preset, cloud: true });
+  await sessions.savePlayer('Ada');
+  await sessions.setPreference('appearance', 'dark');
+
+  await sessions.clearLocalGames('active');
+  await sessions.deletePresets([preset.id], { hideFromRestore: true });
+  await sessions.clearSavedPlayers();
+
+  sessions = new GameSessions(store, actor);
+  await sessions.cacheRemote(shared, { restoring: true });
+  await sessions.cachePreset({ ...preset, cloud: true }, { restoring: true });
+  expect((await sessions.list()).map(({ game }) => game.id)).toEqual([past.id]);
+  await expect(sessions.resume(local.id)).rejects.toMatchObject({ code: 'not_found' });
+  expect(await sessions.hasPendingDeletions()).toBe(false);
+  expect(await sessions.presets()).toEqual([]);
+  expect(await sessions.savedPlayers()).toEqual([]);
+  expect(await sessions.preference('appearance', 'auto')).toBe('dark');
+  expect(sessions.actor).toEqual(actor);
+
+  await sessions.cacheRemote(shared);
+  expect(await sessions.voiceNicknames(shared.id)).toEqual({});
+});
