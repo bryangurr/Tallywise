@@ -126,7 +126,10 @@ export async function interpretWithLocalModel(
     );
   }
   try {
+    const scoreTranscript = transcript.replace(/\bwent down by(?=\s+[+-]?\d)/gi, 'lost');
     const response = await context.completion({
+      // The default Qwen chat format can prepend a role marker to the score JSON.
+      force_pure_content: true,
       messages: [
         {
           role: 'system',
@@ -135,7 +138,7 @@ export async function interpretWithLocalModel(
         },
         {
           role: 'user',
-          content: `Current Players or Teams: ${subjects.map((subject) => subject.name).join(', ')}\nRemembered names: ${Object.keys(nicknames).join(', ') || 'none'}\nRecording transcript: ${transcript}`,
+          content: `Current Players or Teams: ${subjects.map((subject) => subject.name).join(', ')}\nRemembered names: ${Object.keys(nicknames).join(', ') || 'none'}\nRecording transcript: ${scoreTranscript}`,
         },
       ],
       response_format: {
