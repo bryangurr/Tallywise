@@ -114,3 +114,38 @@ it('cascades permanent game deletion through server-side game data', async () =>
   }
   await db.exec('RESET ROLE');
 });
+
+it('records a heartbeat only for the account and installation at the current editor epoch', async () => {
+  const current = createGame(
+    {},
+    { identityId: host, deviceId: 'current-phone', epoch: 3 },
+    'restored-editor',
+  );
+  await db.exec('RESET ROLE; SET ROLE service_role');
+  await db.query('SELECT public.commit_game($1::jsonb, -1)', [JSON.stringify(current)]);
+  await db.exec(`RESET ROLE; SET ROLE authenticated; SET request.jwt.claim.sub = '${host}'`);
+  try {
+    const heartbeat = (deviceId: string, epoch: number) =>
+      db.query('SELECT public.host_heartbeat($1, $2, $3)', [current.id, deviceId, epoch]);
+    await expect(heartbeat('current-phone', 2)).rejects.toThrow('Not the active host editor');
+    await expect(heartbeat('other-tablet', 3)).rejects.toThrow('Not the active host editor');
+    expect(
+      (
+        await db.query('SELECT last_seen FROM public.game_presence WHERE game_id = $1', [
+          current.id,
+        ])
+      ).rows,
+    ).toEqual([]);
+
+    await heartbeat('current-phone', 3);
+    expect(
+      (
+        await db.query('SELECT last_seen FROM public.game_presence WHERE game_id = $1', [
+          current.id,
+        ])
+      ).rows,
+    ).toHaveLength(1);
+  } finally {
+    await db.exec('RESET ROLE');
+  }
+});
