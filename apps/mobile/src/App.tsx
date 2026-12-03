@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SymbolView } from 'expo-symbols';
 import { deriveLibraryView, type Preset, type SavedGame } from '@tallywise/client';
@@ -10,6 +10,8 @@ import { Button, Card, colors, ErrorText, KeyboardAvoidingSurface, message, styl
 import { SetupScreen } from './SetupScreen';
 import { GameScreen } from './GameScreen';
 import { GameCard } from './GameCard';
+import { BackSwipe } from './BackSwipe';
+import { confirmOngoingGameDeletion } from './confirm-game-deletion';
 import { GamePreview } from './GamePreview';
 import { JoinScreen } from './JoinScreen';
 import { AccountScreen } from './AccountScreen';
@@ -92,7 +94,7 @@ export default function App({
             runtime={runtime}
             gameId={gameId}
             online={online}
-            onBack={() => setGameId(null)}
+            onBack={() => setGameId((current) => (current === gameId ? null : current))}
             onRequestSignIn={() => {
               setPendingShareGameId(gameId);
               setGameId(null);
@@ -204,25 +206,11 @@ function Library({
     });
   }, [runtime]);
   const library = deriveLibraryView(games, !loaded);
-  const confirmDelete = (record: SavedGame) => {
-    const shared = record.game.shared;
-    Alert.alert(
-      'Delete this game?',
-      `${shared ? (online ? 'This shared game will be permanently removed for everyone. ' : 'This shared game will be removed for everyone after your deletion syncs. ') : ''}${(shared || record.cloud) && !online ? 'Your deletion will be saved on this device until you reconnect. ' : ''}This cannot be undone.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete game',
-          style: 'destructive',
-          onPress: () => {
-            void runtime.sessions
-              .deleteGame(record.game.id, { offline: !online })
-              .catch((error) => Alert.alert('Could not delete game', message(error)));
-          },
-        },
-      ],
+  const confirmDelete = (record: SavedGame) =>
+    confirmOngoingGameDeletion(record, online, () =>
+      runtime.sessions.deleteGame(record.game.id, { offline: !online }),
     );
-  };
+  const goToMyGames = () => setGameFilter('home');
   const visibleGames =
     gameFilter === 'past'
       ? library.past
@@ -317,7 +305,7 @@ function Library({
         </>
       ) : (
         <>
-          <Button title="‹ My games" small secondary onPress={() => setGameFilter('home')} />
+          <Button title="‹ My games" small secondary onPress={goToMyGames} />
           <Text style={styles.heading}>
             {gameFilter === 'past' ? 'Past games' : 'Ongoing games'}
           </Text>
@@ -382,7 +370,12 @@ function Library({
   );
   return (
     <>
-      {list}
+      <BackSwipe
+        onBack={!presetsOnly && gameFilter !== 'home' ? goToMyGames : undefined}
+        blocked={Boolean(previewGame)}
+      >
+        {list}
+      </BackSwipe>
       {previewGame && (
         <GamePreview game={previewGame.game} onClose={() => setPreviewGameId(null)} />
       )}

@@ -51,6 +51,8 @@ import {
   styles,
 } from './ui';
 import { Controls } from './Controls';
+import { BackSwipe, BackSwipeScrollView } from './BackSwipe';
+import { confirmOngoingGameDeletion } from './confirm-game-deletion';
 import { scoreCardBackground, scoreCardTints } from './score-card-colors';
 import { VoiceReviewSheet } from './VoiceReviewSheet';
 import { VoiceCaptureSheet } from './VoiceCaptureSheet';
@@ -98,6 +100,7 @@ export function GameScreen({
     interpretationError?: string;
   } | null>(null);
   const seenEventIds = useRef<Set<string> | null>(null);
+  const deletingGame = useRef(false);
   const [refreshLatest] = useState(() => createLatestRefresh());
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{
@@ -112,6 +115,7 @@ export function GameScreen({
       await refreshLatest(() => runtime.sessions.resume(gameId), setRecord);
     } catch (error) {
       if (error instanceof GameError && error.code === 'not_found') {
+        if (deletingGame.current) return;
         setRecord(null);
         Alert.alert('Game deleted', 'The host removed this shared game.');
         onBack();
@@ -221,11 +225,13 @@ export function GameScreen({
   }, [resumeShare, record?.game.id]);
   if (!record)
     return (
-      <View style={styles.content}>
-        <Text style={styles.body}>Opening your game…</Text>
-        <ErrorText error={error} />
-        <Button title="Back" onPress={onBack} />
-      </View>
+      <BackSwipe onBack={onBack}>
+        <View style={styles.content}>
+          <Text style={styles.body}>Opening your game…</Text>
+          <ErrorText error={error} />
+          <Button title="Back" onPress={onBack} />
+        </View>
+      </BackSwipe>
     );
   const game = record.game;
   const host = game.hostId === runtime.sessions.actor.identityId;
@@ -429,7 +435,7 @@ export function GameScreen({
                   onClose={() => setSettingsOpen(false)}
                   onDone={() => setSettingsOpen(false)}
                 />
-                <View style={styles.row}>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
                   {(
                     [
                       ['people', 'person.2', 'groups', 'People'],
@@ -442,21 +448,28 @@ export function GameScreen({
                       accessibilityRole="tab"
                       accessibilityState={{ selected: settingsTab === key }}
                       onPress={() => setSettingsTab(key)}
-                      style={[
-                        styles.row,
-                        {
-                          padding: 10,
-                          borderRadius: 12,
-                          backgroundColor: settingsTab === key ? colors.soft : colors.white,
-                        },
-                      ]}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 4,
+                        paddingHorizontal: 4,
+                        paddingVertical: 10,
+                        borderRadius: 12,
+                        backgroundColor: settingsTab === key ? colors.soft : colors.white,
+                      }}
                     >
                       <SymbolView
                         name={{ ios: iosIcon, android: androidIcon }}
                         size={18}
                         tintColor={colors.ink}
                       />
-                      <Text style={styles.body}>
+                      <Text
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        style={{ color: colors.ink, fontSize: 14, fontWeight: '600' }}
+                      >
                         {label}
                         {key === 'people' && pendingRequests ? ` · ${pendingRequests}` : ''}
                       </Text>
@@ -504,6 +517,25 @@ export function GameScreen({
                     }
                   />
                 )}
+                {host && settingsTab === 'adjustments' && game.lifecycle === 'active' && (
+                  <Button
+                    title="Delete game"
+                    danger
+                    onPress={() =>
+                      confirmOngoingGameDeletion(record, online, async () => {
+                        if (deletingGame.current) return;
+                        deletingGame.current = true;
+                        try {
+                          await runtime.sessions.deleteGame(gameId, { offline: !online });
+                        } catch (error) {
+                          deletingGame.current = false;
+                          throw error;
+                        }
+                        onBack();
+                      })
+                    }
+                  />
+                )}
                 {!host && <Text style={styles.muted}>Only the host can change game settings.</Text>}
                 <ErrorText error={error} />
               </ScrollView>
@@ -511,7 +543,17 @@ export function GameScreen({
           </KeyboardAvoidingSurface>
         </Modal>
       ) : (
-        <ScrollView
+        <BackSwipeScrollView
+          onBack={onBack}
+          blocked={Boolean(
+            podiumOpen ||
+            inviteOpen ||
+            reviewSubject ||
+            scoreDetail ||
+            finishOpen ||
+            editing ||
+            voiceEntry,
+          )}
           contentContainerStyle={[styles.content, { paddingTop: 0 }]}
           keyboardShouldPersistTaps="handled"
           stickyHeaderIndices={[0]}
@@ -863,7 +905,7 @@ export function GameScreen({
               }
             />
           )}
-        </ScrollView>
+        </BackSwipeScrollView>
       )}
       {podiumOpen && <Podium rows={rows} onClose={() => setPodiumOpen(false)} />}
       {inviteOpen && (

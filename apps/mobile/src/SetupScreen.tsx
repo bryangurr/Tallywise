@@ -4,6 +4,7 @@ import { SymbolView } from 'expo-symbols';
 import type { Game, Setup, Settings } from '@tallywise/domain';
 import type { Preset, SavedPlayer, SavedPlayerSort } from '@tallywise/client';
 import type { Runtime } from './runtime';
+import { BackSwipeScrollView } from './BackSwipe';
 import {
   Button,
   Card,
@@ -282,25 +283,24 @@ export function SetupScreen({
     ]);
   };
 
+  function goBack() {
+    if (presetId) return onBack();
+    if (step === 'players') setStep('rules');
+    else if (step === 'rules') setStep('name');
+    else onBack();
+  }
+
   return (
     <>
-      <ScrollView
+      <BackSwipeScrollView
+        onBack={goBack}
+        blocked={Boolean(modal || renameId)}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
       >
         <View style={styles.between}>
-          <Button
-            title="‹ Back"
-            secondary
-            small
-            onPress={() => {
-              if (presetId) return onBack();
-              if (step === 'players') setStep('rules');
-              else if (step === 'rules') setStep('name');
-              else onBack();
-            }}
-          />
+          <Button title="‹ Back" secondary small onPress={goBack} />
           <Text style={styles.label}>
             {step === 'name' ? '1 of 3' : step === 'rules' ? '2 of 3' : '3 of 3'}
           </Text>
@@ -657,7 +657,7 @@ export function SetupScreen({
           </>
         )}
         <ErrorText error={error} />
-      </ScrollView>
+      </BackSwipeScrollView>
 
       <Modal
         visible={modal === 'presets'}
