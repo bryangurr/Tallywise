@@ -1,13 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  PanResponder,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SymbolView } from 'expo-symbols';
 import { deriveLibraryView, type Preset, type SavedGame } from '@tallywise/client';
@@ -17,6 +9,8 @@ import { useAppState, type AppTab } from './AppState';
 import { Button, Card, colors, ErrorText, KeyboardAvoidingSurface, message, styles } from './ui';
 import { SetupScreen } from './SetupScreen';
 import { GameScreen } from './GameScreen';
+import { GameCard } from './GameCard';
+import { GamePreview } from './GamePreview';
 import { JoinScreen } from './JoinScreen';
 import { AccountScreen } from './AccountScreen';
 
@@ -190,6 +184,7 @@ function Library({
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [gameFilter, setGameFilter] = useState<'home' | 'ongoing' | 'past'>('home');
+  const [previewGameId, setPreviewGameId] = useState<string | null>(null);
   const [presetLayout, setPresetLayout] = useState<'cards' | 'list'>('cards');
   useEffect(() => {
     const refresh = async () => {
@@ -235,7 +230,8 @@ function Library({
         ? library.ongoing
         : library.homeOngoing;
   const canDeleteOngoing = gameFilter === 'home' || gameFilter === 'ongoing';
-  return (
+  const previewGame = !presetsOnly && games.find(({ game }) => game.id === previewGameId);
+  const list = (
     <ScrollView contentContainerStyle={styles.content}>
       <ErrorText error={error} />
       {presetsOnly ? (
@@ -298,6 +294,7 @@ function Library({
                 key={record.game.id}
                 record={record}
                 onOpen={onOpen}
+                onPreview={setPreviewGameId}
                 onDelete={
                   canDeleteOngoing && record.game.hostId === runtime.sessions.actor.identityId
                     ? () => confirmDelete(record)
@@ -329,6 +326,7 @@ function Library({
               key={record.game.id}
               record={record}
               onOpen={onOpen}
+              onPreview={setPreviewGameId}
               onDelete={
                 canDeleteOngoing && record.game.hostId === runtime.sessions.actor.identityId
                   ? () => confirmDelete(record)
@@ -382,74 +380,12 @@ function Library({
         ))}
     </ScrollView>
   );
-}
-
-function GameCard({
-  record,
-  onOpen,
-  onDelete,
-}: {
-  record: SavedGame;
-  onOpen: (id: string) => void;
-  onDelete?: () => void;
-}) {
-  const { game } = record;
-  const [revealed, setRevealed] = useState(false);
-  const swipe = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_, gesture) =>
-          Boolean(onDelete) &&
-          Math.abs(gesture.dx) > 10 &&
-          Math.abs(gesture.dx) > Math.abs(gesture.dy),
-        onPanResponderRelease: (_, gesture) => {
-          if (gesture.dx < -48) setRevealed(true);
-          else if (gesture.dx > 36) setRevealed(false);
-        },
-      }),
-    [onDelete],
-  );
-  const count = game.settings.gameType === 'team' ? game.teams.length : game.players.length;
-  const noun = game.settings.gameType === 'team' ? 'team' : 'player';
   return (
-    <View {...swipe.panHandlers} style={{ position: 'relative' }}>
-      {onDelete && revealed && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Delete game"
-          onPress={onDelete}
-          style={{
-            position: 'absolute',
-            right: 0,
-            top: 0,
-            bottom: 0,
-            width: 82,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: colors.red,
-            borderRadius: 20,
-          }}
-        >
-          <SymbolView name={{ ios: 'trash', android: 'delete' }} size={22} tintColor={colors.ink} />
-          <Text style={{ color: colors.ink, fontSize: 12, fontWeight: '700' }}>Delete</Text>
-        </Pressable>
+    <>
+      {list}
+      {previewGame && (
+        <GamePreview game={previewGame.game} onClose={() => setPreviewGameId(null)} />
       )}
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => {
-          if (revealed) setRevealed(false);
-          else onOpen(game.id);
-        }}
-        style={{ transform: [{ translateX: revealed ? -82 : 0 }] }}
-      >
-        <Card>
-          <Text style={styles.heading}>{game.name}</Text>
-          <Text style={styles.muted}>
-            {count} {noun}
-            {count === 1 ? '' : 's'}
-          </Text>
-        </Card>
-      </Pressable>
-    </View>
+    </>
   );
 }
