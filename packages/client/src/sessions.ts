@@ -317,7 +317,24 @@ export class GameSessions {
     options: { id?: string; offline?: boolean; savePlayer?: boolean } = {},
   ) {
     return this.serial(async () => {
-      const record = await this.resume(gameId);
+      let record = await this.resume(gameId);
+      const transport = this.transport;
+      if (
+        transport &&
+        !options.offline &&
+        command.type !== 'takeover' &&
+        (record.cloud || record.game.shared) &&
+        record.game.hostId === this.actor.identityId &&
+        record.game.editor.deviceId !== this.actor.deviceId &&
+        !record.queue.length &&
+        !record.reviewQueue?.length &&
+        !record.game.reconciling
+      ) {
+        // The account's library can become visible before sign-in refreshes its cached editor.
+        const game = await transport.fetch(gameId);
+        record = { ...record, game, base: game, syncError: null };
+        await this.save(record);
+      }
       const actor = { ...this.actor, epoch: record.game.editor.epoch };
       const operation = operationSchema.parse({
         id: options.id ?? crypto.randomUUID(),
@@ -701,14 +718,17 @@ export class GameSessions {
       this.notify();
     });
   }
-  migrateIdentity(identityId: string) {
+  migrateIdentity(identityId: string, options: { retainCloudOwnership?: boolean } = {}) {
     return this.serial(async () => {
       if (identityId === this.actor.identityId) return;
       // Union records by stable ID; never replace the destination account's existing items.
+      // On sign-out, keep account backups and their outboxes under the original identity.
       // Migrate tombstoned sessions too: a later permanent deletion rejection must restore them
       // under the new identity instead of stranding the saved record under the previous owner.
       const games = (await this.store.list<SavedGame>('game:')).filter(
-        (record) => record.ownerId === this.actor.identityId,
+        (record) =>
+          record.ownerId === this.actor.identityId &&
+          (!options.retainCloudOwnership || (!record.cloud && !record.game.shared)),
       );
       const presets = await this.presets();
       const previous = this.actor.identityId;

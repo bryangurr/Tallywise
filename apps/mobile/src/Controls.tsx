@@ -29,14 +29,12 @@ type Dispatch = (command: Command) => Promise<unknown>;
 export function Controls({
   game,
   actorId,
-  deviceId,
   dispatch,
   onAddPlayer,
   section = 'all',
 }: {
   game: Game;
   actorId: string;
-  deviceId: string;
   dispatch: Dispatch;
   onAddPlayer: (name: string, savePlayer: boolean) => Promise<boolean>;
   section?: 'all' | 'people' | 'table_rules' | 'adjustments';
@@ -54,19 +52,6 @@ export function Controls({
   const set = (patch: Partial<Settings>) => dispatch({ type: 'settings', patch });
   return (
     <>
-      {section === 'all' && game.editor.deviceId !== deviceId && (
-        <Card>
-          <Text style={styles.heading}>Another device is editing</Text>
-          <Text style={styles.muted}>
-            Taking over may leave unsynced changes on the other device. Those changes are retained
-            for review and will not replay automatically.
-          </Text>
-          <Button
-            title="Take over on this device"
-            onPress={() => dispatch({ type: 'takeover', acknowledgeUnsynced: true })}
-          />
-        </Card>
-      )}
       {game.lifecycle === 'active' && (
         <>
           {(section === 'all' || section === 'table_rules') && (
