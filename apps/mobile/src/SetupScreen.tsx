@@ -62,6 +62,7 @@ function equalRules(left: RuleSetup, right: RuleSetup) {
 
 export function SetupScreen({
   runtime,
+  online,
   initial,
   presetId,
   presetName: initialPresetName,
@@ -70,6 +71,7 @@ export function SetupScreen({
   onBack,
 }: {
   runtime: Runtime;
+  online: boolean;
   initial?: Setup;
   presetId?: string;
   presetName?: string;
@@ -329,7 +331,7 @@ export function SetupScreen({
                 onPress={() =>
                   Alert.alert(
                     'Delete Rule preset?',
-                    `${presetName} will be removed from this device.`,
+                    `${presetName} and any cloud copy will be permanently deleted. This cannot be undone.`,
                     [
                       { text: 'Cancel', style: 'cancel' },
                       {
@@ -340,8 +342,7 @@ export function SetupScreen({
                             const preset = (await runtime.sessions.presets()).find(
                               (item) => item.id === presetId,
                             );
-                            if (preset) await runtime.deleteCloudPreset(preset);
-                            await runtime.sessions.deletePreset(presetId);
+                            if (preset) await runtime.deletePresets([preset], { online });
                             onBack();
                           });
                         },

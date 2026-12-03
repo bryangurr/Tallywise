@@ -12,7 +12,7 @@ export interface Store {
   get<T>(key: string): Promise<T | null>;
   list<T>(prefix: string): Promise<T[]>;
   set(entries: { key: string; value: unknown }[]): Promise<void>;
-  remove(key: string): Promise<void>;
+  remove(key: string, ...moreKeys: string[]): Promise<void>;
 }
 
 export class SqliteStore implements Store {
@@ -57,10 +57,11 @@ export class SqliteStore implements Store {
       }),
     );
   }
-  async remove(key: string) {
+  async remove(key: string, ...moreKeys: string[]) {
     await this.serializeWrite(() =>
       this.database.withExclusiveTransactionAsync(async (transaction) => {
-        await transaction.runAsync('DELETE FROM tallywise_records WHERE key = ?', key);
+        for (const recordKey of [key, ...moreKeys])
+          await transaction.runAsync('DELETE FROM tallywise_records WHERE key = ?', recordKey);
       }),
     );
   }

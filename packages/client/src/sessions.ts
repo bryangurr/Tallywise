@@ -34,6 +34,8 @@ export interface Preset {
   ownerId: string;
   updatedAt: string;
   cloud: boolean;
+  // A legacy device copy can attest to a cloud copy without knowing its account ID.
+  cloudOwnerId?: string | true;
 }
 export interface SavedPlayer {
   id: string;
@@ -668,6 +670,7 @@ export class GameSessions {
         this.actor,
         'preset-validation',
       );
+      const previous = await this.store.get<Preset>('preset:' + id);
       const preset: Preset = {
         id,
         name: name.trim(),
@@ -675,6 +678,7 @@ export class GameSessions {
         ownerId: this.actor.identityId,
         updatedAt: new Date().toISOString(),
         cloud: false,
+        cloudOwnerId: previous?.cloudOwnerId ?? (previous?.cloud ? true : undefined),
       };
       ensure(preset.name, 'invalid_name', 'Give this preset a name.');
       await this.store.set([{ key: 'preset:' + id, value: preset }]);
@@ -693,6 +697,7 @@ export class GameSessions {
         name: cleaned,
         updatedAt: new Date().toISOString(),
         cloud: false,
+        cloudOwnerId: preset.cloudOwnerId ?? (preset.cloud ? true : undefined),
       };
       await this.store.set([{ key: 'preset:' + id, value: renamed }]);
       this.notify();
@@ -704,6 +709,17 @@ export class GameSessions {
       const preset = (await this.presets()).find((item) => item.id === id);
       ensure(preset, 'not_found', 'This Rule preset is not saved on this device.');
       await this.store.remove('preset:' + id);
+      this.notify();
+    });
+  }
+  async deletePresets(ids: readonly string[]) {
+    return this.serial(async () => {
+      const selected = new Set(ids);
+      const [key, ...otherKeys] = (await this.presets())
+        .filter((preset) => selected.has(preset.id))
+        .map((preset) => 'preset:' + preset.id);
+      if (!key) return;
+      await this.store.remove(key, ...otherKeys);
       this.notify();
     });
   }
@@ -768,9 +784,13 @@ export class GameSessions {
         'This preset belongs to another account.',
       );
       const current = await this.store.get<Preset>('preset:' + preset.id);
-      if (current && !current.cloud && Date.parse(current.updatedAt) > Date.parse(preset.updatedAt))
-        return;
-      await this.store.set([{ key: 'preset:' + preset.id, value: { ...preset, cloud: true } }]);
+      const keepLocalEdits =
+        current && !current.cloud && Date.parse(current.updatedAt) > Date.parse(preset.updatedAt);
+      const saved = keepLocalEdits ? current : { ...preset, cloud: true };
+      if (keepLocalEdits && saved.cloudOwnerId === preset.ownerId) return;
+      await this.store.set([
+        { key: 'preset:' + preset.id, value: { ...saved, cloudOwnerId: preset.ownerId } },
+      ]);
       this.notify();
     });
   }
