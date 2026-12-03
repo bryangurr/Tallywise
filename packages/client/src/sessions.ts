@@ -3,6 +3,7 @@ import {
   createGame,
   ensure,
   GameError,
+  normalizeVoiceName,
   operationSchema,
   type Actor,
   type Command,
@@ -24,6 +25,10 @@ export interface SavedGame {
   queue: Operation[];
   reviewQueue?: Operation[];
   cloud?: boolean;
+  deviceOnly?: boolean;
+  localOrigin?: boolean;
+  // A signed-out local copy can rejoin its original account game.
+  sourceAccountId?: string;
   ownerId: string;
   syncError: string | null;
 }
@@ -34,6 +39,10 @@ export interface Preset {
   ownerId: string;
   updatedAt: string;
   cloud: boolean;
+  // Server-only clearing keeps the device copy out of automatic backups until it is edited.
+  deviceOnly?: boolean;
+  // A legacy device copy can attest to a cloud copy without knowing its account ID.
+  cloudOwnerId?: string | true;
 }
 export interface SavedPlayer {
   id: string;
@@ -45,8 +54,9 @@ export interface GameDeletionRejection {
   gameName: string;
   message: string;
 }
+type PendingDeletion = { gameId: string; queuedAt: string };
 type DeletionResult =
-  { kind: 'deleted' } | { kind: 'rejected'; error: GameError } | { kind: 'retry' };
+  { kind: 'deleted' } | { kind: 'rejected'; error: GameError } | { kind: 'retry'; error: unknown };
 export type SavedPlayerSort = 'recent' | 'alphabetical';
 export interface Transport {
   invitation?(code: string): Promise<{
@@ -56,7 +66,7 @@ export interface Transport {
   }>;
   publish(record: SavedGame, actor: Actor, share?: boolean): Promise<Game>;
   fetch(gameId: string): Promise<Game>;
-  delete(gameId: string, actor: Actor): Promise<void>;
+  delete(gameId: string, actor: Actor, lifecycle?: Game['lifecycle']): Promise<void>;
   mutate(gameId: string, operation: Operation, actor: Actor): Promise<Game>;
   sync(record: SavedGame, actor: Actor): Promise<{ game: Game; plan: ReconciliationPlan | null }>;
   resolve(gameId: string, decisions: Record<string, Resolution>, actor: Actor): Promise<Game>;
@@ -70,7 +80,9 @@ export interface Transport {
 }
 export class GameSessions {
   private listeners = new Set<() => void>();
+  private deletedGameIds = new Set<string>();
   private pending: Promise<unknown> = Promise.resolve();
+  private gameStorageReady?: Promise<void>;
   constructor(
     private store: Store,
     public actor: Actor,
@@ -88,19 +100,108 @@ export class GameSessions {
   async setPreference<T>(key: string, value: T) {
     await this.store.set([{ key: 'preference:' + key, value }]);
   }
+  async voiceNicknames(gameId: string): Promise<Record<string, string>> {
+    const record = await this.resume(gameId);
+    const aliases =
+      (await this.store.get<Record<string, string>>(this.voiceNicknamesKey(gameId))) ?? {};
+    const subjects = new Set(
+      [...record.game.players, ...record.game.teams].map((subject) => subject.id),
+    );
+    return Object.fromEntries(
+      Object.entries(aliases).filter(([, subjectId]) => subjects.has(subjectId)),
+    );
+  }
+  async rememberVoiceNickname(gameId: string, nickname: string, subjectId: string) {
+    const record = await this.resume(gameId);
+    ensure(
+      record.game.hostId === this.actor.identityId,
+      'forbidden',
+      'Only the Host can remember a voice nickname.',
+    );
+    ensure(
+      [...record.game.players, ...record.game.teams].some((subject) => subject.id === subjectId),
+      'not_found',
+      'Choose a current Player or Team for this nickname.',
+    );
+    const key = normalizeVoiceName(nickname);
+    ensure(key.length > 0, 'invalid_input', 'Enter a nickname before saving it.');
+    const aliases =
+      (await this.store.get<Record<string, string>>(this.voiceNicknamesKey(gameId))) ?? {};
+    aliases[key] = subjectId;
+    await this.store.set([{ key: this.voiceNicknamesKey(gameId), value: aliases }]);
+  }
+  private voiceNicknamesKey(gameId: string, ownerId = this.actor.identityId) {
+    return 'owned-voice-nicknames:' + ownerId + ':' + gameId;
+  }
+  private gameKey(gameId: string, ownerId = this.actor.identityId) {
+    return 'owned-game:' + ownerId + ':' + gameId;
+  }
+  private deletionKey(gameId: string, ownerId = this.actor.identityId) {
+    return 'owned-deletion:' + ownerId + ':' + gameId;
+  }
+  private clearedGameKey(gameId: string) {
+    return 'owned-cleared-game:' + this.actor.identityId + ':' + gameId;
+  }
+  private gameRecords(ownerId = this.actor.identityId) {
+    return this.store.list<SavedGame>(this.gameKey('', ownerId));
+  }
+  private prepareGameStorage() {
+    this.gameStorageReady ??= this.migrateLegacyGames().catch((error) => {
+      this.gameStorageReady = undefined;
+      throw error;
+    });
+    return this.gameStorageReady;
+  }
+  private async migrateLegacyGames() {
+    for (const record of await this.store.list<SavedGame>('game:')) {
+      const { ownerId, game } = record;
+      const key = this.gameKey(game.id, ownerId);
+      if (!(await this.store.get(key))) {
+        const aliases = await this.store.get('voice-nicknames:' + game.id);
+        const deletion = await this.store.get<PendingDeletion>('deletion:' + game.id);
+        await this.store.set([
+          {
+            key,
+            value: {
+              ...record,
+              localOrigin:
+                !record.cloud ||
+                Object.keys(record.setup).some((key) => key !== 'name') ||
+                (!game.shared && game.editor.deviceId === this.actor.deviceId),
+            },
+          },
+          ...(aliases ? [{ key: this.voiceNicknamesKey(game.id, ownerId), value: aliases }] : []),
+          ...(deletion ? [{ key: this.deletionKey(game.id, ownerId), value: deletion }] : []),
+        ]);
+      }
+      await this.store.remove(
+        'game:' + game.id,
+        'voice-nicknames:' + game.id,
+        'deletion:' + game.id,
+      );
+    }
+  }
   private notify() {
     for (const listener of this.listeners) listener();
   }
   private serial<T>(task: () => Promise<T>): Promise<T> {
-    const next = this.pending.then(task, task);
+    const run = async () => {
+      await this.prepareGameStorage();
+      return task();
+    };
+    const next = this.pending.then(run, run);
     this.pending = next.catch(() => {});
     return next;
   }
-  private async remoteDeletionResult(gameId: string): Promise<DeletionResult> {
+  private async remoteDeletionResult(
+    gameId: string,
+    lifecycle?: Game['lifecycle'],
+  ): Promise<DeletionResult> {
     const transport = this.transport;
     ensure(transport, 'offline', 'Connect to delete this game.');
     try {
-      await transport.delete(gameId, this.actor);
+      if (lifecycle) await transport.delete(gameId, this.actor, lifecycle);
+      else await transport.delete(gameId, this.actor);
       return { kind: 'deleted' };
     } catch (error) {
       if (error instanceof GameError && error.code === 'not_found') {
@@ -112,7 +213,7 @@ export class GameSessions {
       ) {
         return { kind: 'rejected', error };
       }
-      return { kind: 'retry' };
+      return { kind: 'retry', error };
     }
   }
   private async applyDeletionResult(
@@ -121,44 +222,47 @@ export class GameSessions {
     source: 'online' | 'sync',
   ) {
     if (result.kind === 'deleted') {
-      await this.store.remove('game:' + gameId);
-      await this.store.remove('deletion:' + gameId);
+      await this.removeSavedGame(gameId);
       this.notify();
     } else if (result.kind === 'retry' && source === 'online') {
       await this.store.set([
-        { key: 'deletion:' + gameId, value: { gameId, queuedAt: new Date().toISOString() } },
+        { key: this.deletionKey(gameId), value: { gameId, queuedAt: new Date().toISOString() } },
       ]);
       this.notify();
     } else if (result.kind === 'rejected' && source === 'sync') {
-      await this.store.remove('deletion:' + gameId);
+      await this.store.remove(this.deletionKey(gameId));
       this.notify();
     }
     return result;
   }
-  async list() {
-    const tombstones = await this.pendingDeletionIds();
-    const records = (await this.store.list<SavedGame>('game:')).filter(
-      (record) => record.ownerId === this.actor.identityId && !tombstones.has(record.game.id),
-    );
-    const migrationTime = new Date().toISOString();
-    const migrated = records.map((record) => {
-      // Older saves have no creation timestamp; use their earliest known activity or this read time.
-      const createdAt = record.createdAt ?? earliestGameActivity(record.game) ?? migrationTime;
-      const lastActivityAt = record.lastActivityAt ?? latestGameActivity(record.game) ?? createdAt;
-      return record.createdAt && record.lastActivityAt
-        ? record
-        : { ...record, createdAt, lastActivityAt };
-    });
-    const changed = migrated.filter((record, index) => record !== records[index]);
-    if (changed.length) {
-      await this.store.set(
-        changed.map((record) => ({ key: 'game:' + record.game.id, value: record })),
+  list() {
+    return this.serial(async () => {
+      const tombstones = await this.pendingDeletionIds();
+      const records = (await this.gameRecords()).filter(
+        (record) => !tombstones.has(record.game.id),
       );
-    }
-    return migrated;
+      const migrationTime = new Date().toISOString();
+      const migrated = records.map((record) => {
+        // Older saves have no creation timestamp; use their earliest known activity or this read time.
+        const createdAt = record.createdAt ?? earliestGameActivity(record.game) ?? migrationTime;
+        const lastActivityAt =
+          record.lastActivityAt ?? latestGameActivity(record.game) ?? createdAt;
+        return record.createdAt && record.lastActivityAt
+          ? record
+          : { ...record, createdAt, lastActivityAt };
+      });
+      const changed = migrated.filter((record, index) => record !== records[index]);
+      if (changed.length) {
+        await this.store.set(
+          changed.map((record) => ({ key: this.gameKey(record.game.id), value: record })),
+        );
+      }
+      return migrated;
+    });
   }
   async resume(id: string) {
-    const record = await this.store.get<SavedGame>('game:' + id);
+    await this.prepareGameStorage();
+    const record = await this.store.get<SavedGame>(this.gameKey(id));
     ensure(
       record && record.ownerId === this.actor.identityId,
       'not_found',
@@ -181,7 +285,7 @@ export class GameSessions {
       );
       if ((record.game.shared || record.cloud) && options.offline) {
         await this.store.set([
-          { key: 'deletion:' + gameId, value: { gameId, queuedAt: new Date().toISOString() } },
+          { key: this.deletionKey(gameId), value: { gameId, queuedAt: new Date().toISOString() } },
         ]);
         this.notify();
         return;
@@ -197,26 +301,172 @@ export class GameSessions {
         if (result.kind === 'retry') return;
         return;
       }
-      await this.store.remove('game:' + gameId);
-      await this.store.remove('deletion:' + gameId);
+      await this.removeSavedGame(gameId);
       this.notify();
     });
   }
+  deleteGames(gameIds: readonly string[], options: { online: boolean }) {
+    return this.serial(async () => {
+      const records = await Promise.all([...new Set(gameIds)].map((gameId) => this.resume(gameId)));
+      ensure(
+        records.every(({ game }) => game.hostId === this.actor.identityId),
+        'forbidden',
+        'Only the Host can delete a game.',
+      );
+      ensure(
+        !records.some(({ game, cloud }) => game.shared || cloud) ||
+          (options.online && this.transport),
+        'offline',
+        'Connect to the internet to delete the selected games.',
+      );
+
+      const deletedIds: string[] = [];
+      const failures: GameDeletionRejection[] = [];
+      for (const { game, cloud } of records) {
+        let serverDeleted = false;
+        try {
+          if (game.shared || cloud) {
+            const result = await this.remoteDeletionResult(game.id, game.lifecycle);
+            if (result.kind !== 'deleted') throw result.error;
+            serverDeleted = true;
+          }
+          await this.removeSavedGame(game.id);
+          deletedIds.push(game.id);
+        } catch (error) {
+          failures.push({
+            gameId: game.id,
+            gameName: game.name,
+            message: serverDeleted
+              ? 'The server copy is gone. Retry to remove the copy from this device.'
+              : error instanceof Error
+                ? error.message
+                : 'Could not delete this game.',
+          });
+        }
+      }
+      if (deletedIds.length) this.notify();
+      return { deletedIds, failures };
+    });
+  }
+  deleteCloudGames(
+    games: readonly Pick<Game, 'id' | 'name'>[],
+    lifecycle: Game['lifecycle'],
+    accountId: string,
+    { keepDeviceCopies }: { keepDeviceCopies: boolean },
+  ) {
+    return this.serial(async () => {
+      ensure(
+        this.actor.identityId === accountId,
+        'forbidden',
+        'Finish syncing your signed-in account and try again.',
+      );
+      const failures: GameDeletionRejection[] = [];
+      for (const game of games) {
+        let serverDeleted = false;
+        try {
+          const result = await this.remoteDeletionResult(game.id, lifecycle);
+          if (result.kind !== 'deleted') throw result.error;
+          serverDeleted = true;
+          await this.store.set([{ key: this.clearedGameKey(game.id), value: true }]);
+          this.deletedGameIds.add(this.gameKey(game.id));
+          const cached = await this.store.get<SavedGame>(this.gameKey(game.id));
+          if (cached && keepDeviceCopies && !cached.game.shared) {
+            await this.keepGameOnDevice(cached);
+            await this.store.remove(this.deletionKey(game.id));
+          } else if (cached) {
+            await this.removeSavedGame(game.id);
+            this.notify();
+          }
+        } catch (error) {
+          failures.push({
+            gameId: game.id,
+            gameName: game.name,
+            message: serverDeleted
+              ? 'The server copy is gone. Could not update the cache on this device.'
+              : error instanceof Error
+                ? error.message
+                : 'Could not delete this game.',
+          });
+        }
+      }
+      return failures;
+    });
+  }
+  clearLocalGames(
+    lifecycle: Game['lifecycle'],
+    {
+      excludeIds = [],
+      ownerId = this.actor.identityId,
+    }: {
+      excludeIds?: readonly string[];
+      ownerId?: string;
+    } = {},
+  ) {
+    return this.serial(async () => {
+      this.ensureClearDataOwner(ownerId);
+      const excluded = new Set(excludeIds);
+      const records = (await this.gameRecords()).filter(
+        ({ game }) => game.lifecycle === lifecycle && !excluded.has(game.id),
+      );
+      if (records.length === 0) return;
+      // Keep account copies out of automatic restore after clearing this device.
+      await this.store.set(
+        records.map(({ game }) => ({ key: this.clearedGameKey(game.id), value: true })),
+      );
+      const [key, ...otherKeys] = records.flatMap(({ game }) => this.gameRemovalKeys(game.id));
+      if (key) await this.store.remove(key, ...otherKeys);
+      this.notify();
+    });
+  }
+  private async removeRemoteCopy(record: SavedGame) {
+    if (!record.game.shared) {
+      await this.keepGameOnDevice(record);
+      return;
+    }
+    await this.store.remove(this.gameKey(record.game.id), this.voiceNicknamesKey(record.game.id));
+    this.notify();
+  }
+  private keepGameOnDevice(record: SavedGame) {
+    return this.save({
+      ...record,
+      game: {
+        ...record.game,
+        editor: { ...record.game.editor, deviceId: this.actor.deviceId },
+        reconciling: false,
+      },
+      cloud: false,
+      deviceOnly: true,
+      syncError: null,
+    });
+  }
+  private ensureClearDataOwner(ownerId: string) {
+    ensure(
+      this.actor.identityId === ownerId,
+      'forbidden',
+      'The account changed before the data could be cleared. Try again.',
+    );
+  }
+  private async removeSavedGame(gameId: string) {
+    await this.store.remove(...this.gameRemovalKeys(gameId));
+    this.deletedGameIds.add(this.gameKey(gameId));
+  }
   async hasPendingDeletion(gameId: string) {
-    return (await this.store.get<{ gameId: string }>('deletion:' + gameId)) !== null;
+    await this.prepareGameStorage();
+    return (await this.store.get<PendingDeletion>(this.deletionKey(gameId))) !== null;
   }
   async hasPendingDeletions() {
-    return (await this.store.list<{ gameId: string }>('deletion:')).length > 0;
+    await this.prepareGameStorage();
+    return (await this.pendingDeletionIds()).size > 0;
   }
   async syncPendingDeletions(): Promise<GameDeletionRejection[]> {
     return this.serial(async () => {
       if (!this.transport) return [];
-      const pending = await this.store.list<{ gameId: string }>('deletion:');
+      const pending = await this.store.list<PendingDeletion>(this.deletionKey(''));
       const rejected: GameDeletionRejection[] = [];
       for (const deletion of pending) {
-        const record = await this.store.get<SavedGame>('game:' + deletion.gameId);
+        const record = await this.store.get<SavedGame>(this.gameKey(deletion.gameId));
         if (!record) {
-          await this.store.remove('deletion:' + deletion.gameId);
+          await this.store.remove(this.deletionKey(deletion.gameId));
           continue;
         }
         const result = await this.applyDeletionResult(
@@ -235,12 +485,12 @@ export class GameSessions {
       return rejected;
     });
   }
-  async forgetRemote(gameId: string) {
+  async forgetRemote(gameId: string, ownerId = this.actor.identityId) {
     return this.serial(async () => {
-      const record = await this.store.get<SavedGame>('game:' + gameId);
+      if (ownerId !== this.actor.identityId) return;
+      const record = await this.store.get<SavedGame>(this.gameKey(gameId));
       if (!record || (!record.cloud && !record.game.shared)) return;
-      await this.store.remove('game:' + gameId);
-      this.notify();
+      await this.removeRemoteCopy(record);
     });
   }
   create(setup: Setup) {
@@ -258,21 +508,43 @@ export class GameSessions {
         setup: structuredClone(setup),
         createdAt,
         lastActivityAt: createdAt,
+        localOrigin: true,
         queue: [],
         ownerId: this.actor.identityId,
         syncError: null,
       };
       await this.store.set([
-        { key: 'game:' + game.id, value: record },
+        { key: this.gameKey(game.id), value: record },
         ...updatedPlayers.map((player) => ({ key: 'player:' + player.id, value: player })),
       ]);
       this.notify();
       return game;
     });
   }
-  dispatch(gameId: string, command: Command, options: { id?: string; offline?: boolean } = {}) {
+  dispatch(
+    gameId: string,
+    command: Command,
+    options: { id?: string; offline?: boolean; savePlayer?: boolean } = {},
+  ) {
     return this.serial(async () => {
-      const record = await this.resume(gameId);
+      let record = await this.resume(gameId);
+      const transport = this.transport;
+      if (
+        transport &&
+        !options.offline &&
+        command.type !== 'takeover' &&
+        (record.cloud || record.game.shared) &&
+        record.game.hostId === this.actor.identityId &&
+        record.game.editor.deviceId !== this.actor.deviceId &&
+        !record.queue.length &&
+        !record.reviewQueue?.length &&
+        !record.game.reconciling
+      ) {
+        // The account's library can become visible before sign-in refreshes its cached editor.
+        const game = await transport.fetch(gameId);
+        record = { ...record, game, base: game, syncError: null };
+        await this.save(record);
+      }
       const actor = { ...this.actor, epoch: record.game.editor.epoch };
       const operation = operationSchema.parse({
         id: options.id ?? crypto.randomUUID(),
@@ -300,8 +572,16 @@ export class GameSessions {
         return game;
       }
       const game = applyOperation(record.game, actor, operation);
-      // One record transaction commits the visible state and its durable outbox together.
-      await this.save({ ...record, game, queue: [...record.queue, operation] });
+      const saveName =
+        options.savePlayer && operation.command.type === 'add_player'
+          ? operation.command.name
+          : undefined;
+      const savedPlayer =
+        saveName && !(await this.findSavedPlayerByName(saveName))
+          ? { id: crypto.randomUUID(), name: saveName, lastUsedAt: operation.at }
+          : undefined;
+      // Commit the visible state, durable outbox, and any new Saved player together.
+      await this.save({ ...record, game, queue: [...record.queue, operation] }, savedPlayer);
       return game;
     });
   }
@@ -309,6 +589,21 @@ export class GameSessions {
     return this.serial(async () => {
       ensure(this.transport, 'unconfigured', 'Configure Supabase to share games.');
       let record = await this.resume(gameId);
+      if (record.deviceOnly) {
+        const game = await this.publishDeviceGame(record, this.transport);
+        await this.save({
+          ...record,
+          game,
+          base: game,
+          queue: [],
+          cloud: true,
+          deviceOnly: false,
+          syncError: null,
+        });
+        await this.store.remove(this.clearedGameKey(gameId), 'cleared:game:' + gameId);
+        this.deletedGameIds.delete(this.gameKey(gameId));
+        return game;
+      }
       if (record.cloud && record.queue.length) {
         const synced = await this.transport.sync(record, {
           ...this.actor,
@@ -325,6 +620,53 @@ export class GameSessions {
       await this.save({ ...record, game, base: game, queue: [], cloud: true, syncError: null });
       return game;
     });
+  }
+  private async publishDeviceGame(record: SavedGame, transport: Transport) {
+    const safeShareError =
+      'This game’s history could not be backed up for sharing. Its device copy is still available.';
+    ensure(record.localOrigin && !record.sourceAccountId, 'device_only', safeShareError);
+    const { game } = record;
+    const offline = new Set([
+      ...game.scores.filter((score) => score.offline).map(({ id }) => id),
+      ...record.queue.filter((operation) => operation.offline).map(({ id }) => id),
+    ]);
+    let queue: Operation[];
+    let replay: Game;
+    try {
+      queue = game.events.map(({ id, at, detail }) =>
+        operationSchema.parse({ id, at, command: detail, offline: offline.has(id) }),
+      );
+      replay = queue.reduce(
+        (current, operation) =>
+          applyOperation(current, { ...this.actor, epoch: current.editor.epoch }, operation),
+        createGame(record.setup, { ...this.actor, epoch: 1 }, game.id),
+      );
+    } catch {
+      throw new GameError('device_only', safeShareError);
+    }
+    const contents = gameContents(replay);
+    ensure(contents === gameContents(game), 'device_only', safeShareError);
+
+    const rebuilt = { ...record, queue };
+    // Publish the private history first. An existing backup must match before we share it.
+    const backedUp = await transport.publish(rebuilt, this.actor, false);
+    if (!backedUp.shared)
+      ensure(contents === gameContents(backedUp), 'device_only', safeShareError);
+    const shared = backedUp.shared ? backedUp : await transport.publish(rebuilt, this.actor);
+    const shareEvent = shared.events.at(-1);
+    ensure(shareEvent?.type === 'share', 'device_only', safeShareError);
+    const expected = applyOperation(
+      replay,
+      { ...this.actor, epoch: replay.editor.epoch },
+      {
+        id: shareEvent.id,
+        at: shareEvent.at,
+        command: shareEvent.detail,
+        offline: false,
+      },
+    );
+    ensure(gameContents(expected) === gameContents(shared), 'device_only', safeShareError);
+    return shared;
   }
   sync(gameId: string) {
     return this.serial(async () => {
@@ -401,8 +743,8 @@ export class GameSessions {
         return null;
       } catch (error) {
         if (error instanceof GameError && error.code === 'not_found') {
-          await this.store.remove('game:' + gameId);
-          this.notify();
+          await this.removeRemoteCopy(record);
+          if (!record.game.shared) return null;
           throw error;
         }
         if (error instanceof GameError && error.code === 'editor_changed') {
@@ -439,30 +781,58 @@ export class GameSessions {
   }
   async join(code: string, name: string, role: 'player' | 'spectator', claimPlayerId?: string) {
     ensure(this.transport, 'unconfigured', 'Configure Supabase to join games.');
+    const actor = this.actor;
     const result = await this.transport.join(
       code.trim().toUpperCase(),
       name,
       role,
-      this.actor,
+      actor,
       claimPlayerId,
     );
-    if (result.game) await this.cacheRemote(result.game);
+    if (result.game) await this.cacheRemote(result.game, { ownerId: actor.identityId });
+    ensure(
+      actor.identityId === this.actor.identityId,
+      'unauthorized',
+      'The signed-in identity changed while joining. Try joining again.',
+    );
     return result;
   }
   resolveInvitation(code: string) {
     ensure(this.transport?.invitation, 'unconfigured', 'Configure Supabase to join games.');
     return this.transport.invitation(code.trim().toUpperCase());
   }
-  async cacheRemote(game: Game) {
-    if (await this.hasPendingDeletion(game.id)) return;
-    await this.save({
-      game,
-      base: game,
-      queue: [],
-      cloud: true,
-      setup: { name: game.name },
-      ownerId: this.actor.identityId,
-      syncError: null,
+  cacheRemote(game: Game, { restoring = false, ownerId = this.actor.identityId } = {}) {
+    return this.serial(async () => {
+      if (ownerId !== this.actor.identityId) return;
+      // An account refresh can deliver a snapshot taken before a deletion succeeded.
+      if (
+        this.deletedGameIds.has(this.gameKey(game.id)) ||
+        (await this.hasPendingDeletion(game.id))
+      )
+        return;
+      const cleared = this.clearedGameKey(game.id);
+      const legacyCleared = 'cleared:game:' + game.id;
+      if (restoring && ((await this.store.get(cleared)) || (await this.store.get(legacyCleared))))
+        return;
+      const existing = await this.store.get<SavedGame>(this.gameKey(game.id));
+      if (
+        existing?.deviceOnly ||
+        existing?.queue.length ||
+        existing?.reviewQueue?.length ||
+        existing?.game.reconciling
+      )
+        return;
+      await this.save({
+        ...existing,
+        game,
+        base: game,
+        queue: [],
+        cloud: true,
+        setup: existing?.setup ?? { name: game.name },
+        ownerId: this.actor.identityId,
+        syncError: null,
+      });
+      if (!restoring) await this.store.remove(cleared, legacyCleared);
     });
   }
   backup(gameId: string) {
@@ -470,7 +840,7 @@ export class GameSessions {
       const transport = this.transport;
       ensure(transport, 'unconfigured', 'Configure Supabase to back up games.');
       const record = await this.resume(gameId);
-      if (record.cloud) return;
+      if (record.cloud || record.deviceOnly) return;
       const actor = { ...this.actor, epoch: record.game.editor.epoch };
       const markBackedUp = async (game: Game) => {
         await this.save({
@@ -542,6 +912,7 @@ export class GameSessions {
         this.actor,
         'preset-validation',
       );
+      const previous = await this.store.get<Preset>('preset:' + id);
       const preset: Preset = {
         id,
         name: name.trim(),
@@ -549,6 +920,7 @@ export class GameSessions {
         ownerId: this.actor.identityId,
         updatedAt: new Date().toISOString(),
         cloud: false,
+        cloudOwnerId: previous?.cloudOwnerId ?? (previous?.cloud ? true : undefined),
       };
       ensure(preset.name, 'invalid_name', 'Give this preset a name.');
       await this.store.set([{ key: 'preset:' + id, value: preset }]);
@@ -567,6 +939,8 @@ export class GameSessions {
         name: cleaned,
         updatedAt: new Date().toISOString(),
         cloud: false,
+        cloudOwnerId: preset.cloudOwnerId ?? (preset.cloud ? true : undefined),
+        deviceOnly: undefined,
       };
       await this.store.set([{ key: 'preset:' + id, value: renamed }]);
       this.notify();
@@ -578,6 +952,46 @@ export class GameSessions {
       const preset = (await this.presets()).find((item) => item.id === id);
       ensure(preset, 'not_found', 'This Rule preset is not saved on this device.');
       await this.store.remove('preset:' + id);
+      this.notify();
+    });
+  }
+  async deletePresets(
+    ids: readonly string[],
+    { hideFromRestore = false, ownerId }: { hideFromRestore?: boolean; ownerId?: string } = {},
+  ) {
+    return this.serial(async () => {
+      if (ownerId) this.ensureClearDataOwner(ownerId);
+      const selected = new Set(ids);
+      const presets = (await this.presets()).filter((preset) => selected.has(preset.id));
+      const [key, ...otherKeys] = presets.map((preset) => 'preset:' + preset.id);
+      if (!key) return;
+      if (hideFromRestore)
+        await this.store.set(
+          presets.map((preset) => ({ key: 'cleared:preset:' + preset.id, value: true })),
+        );
+      await this.store.remove(key, ...otherKeys);
+      this.notify();
+    });
+  }
+  keepPresetsOnDevice(ownerId: string) {
+    return this.serial(async () => {
+      this.ensureClearDataOwner(ownerId);
+      const presets = await this.presets();
+      if (!presets.length) return;
+      await this.store.set(
+        presets.map((preset) => ({
+          key: 'preset:' + preset.id,
+          value: {
+            ...preset,
+            cloud: false,
+            cloudOwnerId:
+              typeof preset.cloudOwnerId === 'string' && preset.cloudOwnerId !== ownerId
+                ? preset.cloudOwnerId
+                : undefined,
+            deviceOnly: true,
+          },
+        })),
+      );
       this.notify();
     });
   }
@@ -595,9 +1009,8 @@ export class GameSessions {
     return this.serial(async () => {
       const cleaned = name.trim();
       ensure(cleaned, 'invalid_name', 'Give this player a name.');
-      const players = await this.savedPlayers();
       ensure(
-        !players.some((player) => player.name.toLocaleLowerCase() === cleaned.toLocaleLowerCase()),
+        !(await this.findSavedPlayerByName(cleaned)),
         'duplicate_player',
         'A Saved player with that name already exists.',
       );
@@ -635,61 +1048,96 @@ export class GameSessions {
       this.notify();
     });
   }
-  cachePreset(preset: Preset) {
+  clearSavedPlayers() {
+    return this.serial(async () => {
+      const [key, ...otherKeys] = (await this.savedPlayers()).map(({ id }) => 'player:' + id);
+      if (!key) return;
+      await this.store.remove(key, ...otherKeys);
+      this.notify();
+    });
+  }
+  cachePreset(preset: Preset, { restoring = false } = {}) {
     return this.serial(async () => {
       ensure(
         preset.ownerId === this.actor.identityId,
         'forbidden',
         'This preset belongs to another account.',
       );
+      if (restoring && (await this.store.get('cleared:preset:' + preset.id))) return;
       const current = await this.store.get<Preset>('preset:' + preset.id);
-      if (current && !current.cloud && Date.parse(current.updatedAt) > Date.parse(preset.updatedAt))
-        return;
-      await this.store.set([{ key: 'preset:' + preset.id, value: { ...preset, cloud: true } }]);
+      const keepLocalEdits =
+        current && !current.cloud && Date.parse(current.updatedAt) > Date.parse(preset.updatedAt);
+      const saved = keepLocalEdits ? current : { ...preset, cloud: true };
+      if (keepLocalEdits && saved.cloudOwnerId === preset.ownerId) return;
+      await this.store.set([
+        { key: 'preset:' + preset.id, value: { ...saved, cloudOwnerId: preset.ownerId } },
+      ]);
       this.notify();
     });
   }
-  migrateIdentity(identityId: string) {
+  migrateIdentity(identityId: string, options: { retainCloudOwnership?: boolean } = {}) {
     return this.serial(async () => {
       if (identityId === this.actor.identityId) return;
-      // Union records by stable ID; never replace the destination account's existing items.
-      // Migrate tombstoned sessions too: a later permanent deletion rejection must restore them
-      // under the new identity instead of stranding the saved record under the previous owner.
-      const games = (await this.store.list<SavedGame>('game:')).filter(
-        (record) => record.ownerId === this.actor.identityId,
-      );
+      const games = await this.gameRecords();
       const presets = await this.presets();
       const previous = this.actor.identityId;
-      const entries = games.map((record) => {
-        const migrate = (state: Game) => {
-          const game = structuredClone(state);
-          if (game.hostId === previous) game.hostId = identityId;
-          for (const member of game.members)
-            if (member.identityId === previous) member.identityId = identityId;
-          for (const score of game.scores)
-            if (score.actorId === previous) score.actorId = identityId;
-          for (const request of game.requests)
-            if (request.identityId === previous) request.identityId = identityId;
-          for (const event of game.events)
-            if (event.actorId === previous) event.actorId = identityId;
-          return game;
-        };
-        return {
-          key: 'game:' + record.game.id,
-          value: {
-            ...record,
-            ownerId: identityId,
-            game: migrate(record.game),
-            base: migrate(record.base),
-            queue: record.queue.map((operation) =>
-              remapOperationIdentity(operation, previous, identityId),
-            ),
-            reviewQueue: record.reviewQueue?.map((operation) =>
-              remapOperationIdentity(operation, previous, identityId),
-            ),
-          },
-        };
-      });
+      const entries: { key: string; value: unknown }[] = [];
+      const keysToRemove: string[] = [];
+      for (const record of games) {
+        const gameId = record.game.id;
+        const deletion = await this.store.get<PendingDeletion>(this.deletionKey(gameId));
+        const retainAccountGame =
+          options.retainCloudOwnership && (record.cloud || record.game.shared);
+        if (retainAccountGame && (record.game.shared || !record.localOrigin || deletion)) continue;
+
+        let migrated = migrateGameIdentity(record, identityId);
+        if (retainAccountGame) {
+          // Keep the account snapshot and outbox under the account. Guest edits start from
+          // the visible local state and accumulate separately until the same account returns.
+          const game = {
+            ...migrated.game,
+            editor: { ...migrated.game.editor, deviceId: this.actor.deviceId },
+            reconciling: false,
+          };
+          migrated = {
+            ...migrated,
+            game,
+            base: game,
+            cloud: false,
+            deviceOnly: true,
+            sourceAccountId: previous,
+            queue: [],
+            reviewQueue: undefined,
+            syncError: null,
+          };
+        } else {
+          keysToRemove.push(...this.gameRemovalKeys(gameId));
+        }
+
+        const destination = await this.store.get<SavedGame>(this.gameKey(gameId, identityId));
+        if (destination) {
+          if (migrated.sourceAccountId !== identityId || !migrated.queue.length) continue;
+          const merged = mergeSignedOutGame(destination, migrated, this.actor.deviceId);
+          if (merged) {
+            entries.push({ key: this.gameKey(gameId, identityId), value: merged });
+            continue;
+          }
+          // The snapshots diverged. Keep the Guest's version playable on this device.
+          const copyId = crypto.randomUUID();
+          migrated = {
+            ...migrated,
+            game: { ...migrated.game, id: copyId },
+            base: { ...migrated.base, id: copyId },
+            sourceAccountId: undefined,
+          };
+        }
+        const migratedId = migrated.game.id;
+        entries.push({ key: this.gameKey(migratedId, identityId), value: migrated });
+        const aliases = await this.store.get(this.voiceNicknamesKey(gameId));
+        if (aliases)
+          entries.push({ key: this.voiceNicknamesKey(migratedId, identityId), value: aliases });
+        if (deletion) entries.push({ key: this.deletionKey(gameId, identityId), value: deletion });
+      }
       await this.store.set([
         ...entries,
         ...presets.map((preset) => ({
@@ -698,11 +1146,19 @@ export class GameSessions {
         })),
         { key: 'identity', value: identityId },
       ]);
+      const [sourceKey, ...otherSourceKeys] = keysToRemove;
+      if (sourceKey) await this.store.remove(sourceKey, ...otherSourceKeys);
       this.actor = { ...this.actor, identityId };
       this.notify();
     });
   }
-  private async save(record: SavedGame) {
+  private async findSavedPlayerByName(name: string) {
+    const normalized = name.toLocaleLowerCase();
+    return (await this.savedPlayers()).find(
+      (player) => player.name.toLocaleLowerCase() === normalized,
+    );
+  }
+  private async save(record: SavedGame, savedPlayer?: SavedPlayer) {
     const createdAt =
       record.createdAt ?? earliestGameActivity(record.game) ?? new Date().toISOString();
     const latestActivityAt = latestGameActivity(record.game);
@@ -713,16 +1169,83 @@ export class GameSessions {
         : (record.lastActivityAt ?? createdAt);
     await this.store.set([
       {
-        key: 'game:' + record.game.id,
+        key: this.gameKey(record.game.id),
         value: { ...record, createdAt, lastActivityAt },
       },
+      ...(savedPlayer ? [{ key: 'player:' + savedPlayer.id, value: savedPlayer }] : []),
     ]);
     this.notify();
   }
   private async pendingDeletionIds() {
     return new Set(
-      (await this.store.list<{ gameId: string }>('deletion:')).map(({ gameId }) => gameId),
+      (await this.store.list<PendingDeletion>(this.deletionKey(''))).map(({ gameId }) => gameId),
     );
+  }
+  private gameRemovalKeys(gameId: string): [string, string, string] {
+    return [this.gameKey(gameId), this.deletionKey(gameId), this.voiceNicknamesKey(gameId)];
+  }
+}
+
+function gameContents({ editor: _editor, revision: _revision, ...game }: Game) {
+  // JSONB can reorder object properties. Editor and revision identify the backup, not its contents.
+  return JSON.stringify(game, (_key, value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+      : value,
+  );
+}
+
+function migrateGameIdentity(record: SavedGame, identityId: string): SavedGame {
+  const previous = record.ownerId;
+  const migrate = (state: Game) => {
+    const game = structuredClone(state);
+    if (game.hostId === previous) game.hostId = identityId;
+    for (const member of game.members)
+      if (member.identityId === previous) member.identityId = identityId;
+    for (const score of game.scores) if (score.actorId === previous) score.actorId = identityId;
+    for (const request of game.requests)
+      if (request.identityId === previous) request.identityId = identityId;
+    for (const event of game.events) if (event.actorId === previous) event.actorId = identityId;
+    return game;
+  };
+  const migrateOperation = (operation: Operation) =>
+    remapOperationIdentity(operation, previous, identityId);
+  return {
+    ...record,
+    ownerId: identityId,
+    game: migrate(record.game),
+    base: migrate(record.base),
+    queue: record.queue.map(migrateOperation),
+    reviewQueue: record.reviewQueue?.map(migrateOperation),
+  };
+}
+
+function mergeSignedOutGame(destination: SavedGame, local: SavedGame, deviceId: string) {
+  const { game } = destination;
+  const baseIds = local.base.appliedOperationIds;
+  if (
+    game.reconciling ||
+    game.editor.deviceId !== deviceId ||
+    game.editor.epoch !== local.base.editor.epoch ||
+    game.appliedOperationIds.length !== baseIds.length ||
+    !baseIds.every((id, index) => game.appliedOperationIds[index] === id)
+  )
+    return null;
+
+  const actor = { identityId: destination.ownerId, deviceId, epoch: game.editor.epoch };
+  try {
+    return {
+      ...destination,
+      game: local.queue.reduce(
+        (current, operation) => applyOperation(current, actor, operation),
+        game,
+      ),
+      queue: [...destination.queue, ...local.queue],
+      lastActivityAt: local.lastActivityAt,
+    };
+  } catch (error) {
+    if (error instanceof GameError) return null;
+    throw error;
   }
 }
 

@@ -9,13 +9,12 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  useColorScheme,
   View,
   type TextInputProps,
   type ViewStyle,
 } from 'react-native';
 import { themes, type ThemeMode } from '@tallywise/theme';
-import { setThemeMode } from './theme';
+import { getTheme, getThemeMode } from './theme';
 
 const colorAliases = {
   ink: 'text',
@@ -36,17 +35,15 @@ const colorAliases = {
   overlay: 'overlay',
 } as const;
 
-let nativeAppearance: ThemeMode = 'light';
 export const colors = new Proxy({} as Record<keyof typeof colorAliases, string>, {
-  get: (_target, property: keyof typeof colorAliases) =>
-    themes[nativeAppearance][colorAliases[property]],
+  get: (_target, property: keyof typeof colorAliases) => getTheme()[colorAliases[property]],
 });
 
-function createStyles(mode: 'light' | 'dark') {
+function createStyles(mode: ThemeMode) {
   const palette = themes[mode];
   return StyleSheet.create({
     page: { flex: 1, backgroundColor: palette.screen },
-    content: { padding: 22, gap: 18, paddingBottom: 40 },
+    content: { padding: 22, gap: 18 },
     row: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
     between: {
       flexDirection: 'row',
@@ -97,15 +94,9 @@ function createStyles(mode: 'light' | 'dark') {
 
 const styleSets = { light: createStyles('light'), dark: createStyles('dark') };
 export const styles = new Proxy(styleSets.light, {
-  get: (_target, property: keyof typeof styleSets.light) => styleSets[nativeAppearance][property],
+  get: (_target, property: keyof typeof styleSets.light) => styleSets[getThemeMode()][property],
 });
 
-export function useSystemAppearance() {
-  const mode: ThemeMode = useColorScheme() === 'dark' ? 'dark' : 'light';
-  nativeAppearance = mode;
-  setThemeMode(mode);
-  return { mode };
-}
 export function KeyboardAvoidingSurface({ children }: { children: ReactNode }) {
   return (
     <KeyboardAvoidingView
@@ -389,8 +380,7 @@ export function ErrorText({ error }: { error: string | null }) {
     </Text>
   ) : null;
 }
-export const message = (error: unknown) =>
-  error instanceof Error ? error.message : 'Something went wrong. Please try again.';
+export { message } from './app-errors';
 export function integerInput(value: string): number {
   if (!/^-?\d+$/.test(value.trim()))
     throw new Error('Enter a whole number. Negative numbers are welcome.');

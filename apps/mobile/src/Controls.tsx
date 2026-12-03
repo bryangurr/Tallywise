@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Modal, Pressable, SafeAreaView, ScrollView, Text, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
 import {
   previewSettings,
@@ -29,14 +30,14 @@ type Dispatch = (command: Command) => Promise<unknown>;
 export function Controls({
   game,
   actorId,
-  deviceId,
   dispatch,
+  onAddPlayer,
   section = 'all',
 }: {
   game: Game;
   actorId: string;
-  deviceId: string;
   dispatch: Dispatch;
+  onAddPlayer: (name: string, savePlayer: boolean) => Promise<boolean>;
   section?: 'all' | 'people' | 'table_rules' | 'adjustments';
 }) {
   const [primary, setPrimary] = useState(game.settings.primaryTrackerId);
@@ -45,25 +46,13 @@ export function Controls({
   const [threshold, setThreshold] = useState(String(game.settings.threshold));
   const [count, setCount] = useState(String(game.settings.plannedRounds));
   const [newPlayer, setNewPlayer] = useState('');
+  const [savePlayer, setSavePlayer] = useState(true);
   const [newTeam, setNewTeam] = useState('');
   const [restoreLife, setRestoreLife] = useState(String(game.settings.threshold + 1));
   const [validation, setValidation] = useState<string | null>(null);
   const set = (patch: Partial<Settings>) => dispatch({ type: 'settings', patch });
   return (
     <>
-      {section === 'all' && game.editor.deviceId !== deviceId && (
-        <Card>
-          <Text style={styles.heading}>Another device is editing</Text>
-          <Text style={styles.muted}>
-            Taking over may leave unsynced changes on the other device. Those changes are retained
-            for review and will not replay automatically.
-          </Text>
-          <Button
-            title="Take over on this device"
-            onPress={() => dispatch({ type: 'takeover', acknowledgeUnsynced: true })}
-          />
-        </Card>
-      )}
       {game.lifecycle === 'active' && (
         <>
           {(section === 'all' || section === 'table_rules') && (
@@ -225,14 +214,37 @@ export function Controls({
                   dispatch={dispatch}
                 />
               ))}
-              <Field label="New player name" value={newPlayer} onChangeText={setNewPlayer} />
+              <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
+                <View style={{ flex: 1 }}>
+                  <Field label="New player name" value={newPlayer} onChangeText={setNewPlayer} />
+                </View>
+                <Pressable
+                  accessibilityRole="checkbox"
+                  accessibilityLabel="Save Player"
+                  accessibilityState={{ checked: savePlayer }}
+                  onPress={() => setSavePlayer((checked) => !checked)}
+                  style={{ minHeight: 50, alignItems: 'center', justifyContent: 'center', gap: 3 }}
+                >
+                  <SymbolView
+                    name={{
+                      ios: savePlayer ? 'checkmark.square.fill' : 'square',
+                      android: savePlayer ? 'check_box' : 'check_box_outline_blank',
+                    }}
+                    size={24}
+                    tintColor={colors.ink}
+                  />
+                  <Text style={styles.muted}>Save Player</Text>
+                </Pressable>
+              </View>
               <Button
                 title="Add player"
                 secondary
                 disabled={!newPlayer.trim()}
                 onPress={async () => {
-                  await dispatch({ type: 'add_player', name: newPlayer });
-                  setNewPlayer('');
+                  if (await onAddPlayer(newPlayer, savePlayer)) {
+                    setNewPlayer('');
+                    setSavePlayer(true);
+                  }
                 }}
               />
             </Card>

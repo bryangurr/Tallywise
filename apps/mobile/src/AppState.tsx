@@ -4,21 +4,34 @@ import {
   useEffect,
   useRef,
   useState,
+  type Dispatch,
   type PropsWithChildren,
+  type SetStateAction,
 } from 'react';
-import { Alert, AppState } from 'react-native';
+import { Alert, AppState, useColorScheme } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
+import { canReachInternet } from './network';
 import type { Game } from '@tallywise/domain';
 import type { Preset } from '@tallywise/client';
+import type { ThemeMode } from '@tallywise/theme';
 import { openRuntime, type Runtime } from './runtime';
 import { message } from './ui';
 import { latestAppError, updateAppErrors } from './app-errors';
 import { createAccountRestore } from './account-restore';
+import {
+  loadAppearancePreference,
+  saveAppearancePreference,
+  type AppearancePreference,
+} from './appearance-preference';
+import { setThemeMode } from './theme';
 
 export type AppTab = 'home' | 'presets' | 'join' | 'account';
 
 type AppStateValue = {
   runtime: Runtime | null;
+  appearance: AppearancePreference;
+  mode: ThemeMode;
+  setAppearance: (preference: AppearancePreference) => Promise<void>;
   error: string | null;
   accountSyncFailed: (detail: string) => void;
   accountSyncRecovered: () => void;
@@ -26,7 +39,7 @@ type AppStateValue = {
   retryAccountSync: () => void;
   setError: (error: string | null) => void;
   gameId: string | null;
-  setGameId: (id: string | null) => void;
+  setGameId: Dispatch<SetStateAction<string | null>>;
   pendingShareGameId: string | null;
   setPendingShareGameId: (id: string | null) => void;
   setup: boolean;
@@ -47,6 +60,17 @@ const AppStateContext = createContext<AppStateValue | null>(null);
 
 export function AppStateProvider({ children }: PropsWithChildren) {
   const [runtime, setRuntime] = useState<Runtime | null>(null);
+  const [appearance, setAppearancePreference] = useState<AppearancePreference>('auto');
+  const systemAppearance = useColorScheme();
+  const mode = appearance === 'auto' ? (systemAppearance ?? 'light') : appearance;
+  setThemeMode(mode);
+
+  async function setAppearance(preference: AppearancePreference) {
+    if (!runtime) return;
+    await saveAppearancePreference(runtime.store, preference);
+    setAppearancePreference(preference);
+    setError(null, 'appearance');
+  }
   const [appErrors, setAppErrors] = useState<{ operation: string; message: string }[]>([]);
   const error = latestAppError(appErrors);
   const setError = (next: string | null, operation = 'app') =>
@@ -69,14 +93,17 @@ export function AppStateProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     void openRuntime()
-      .then((opened) => {
+      .then(async (opened) => {
+        try {
+          setAppearancePreference(await loadAppearancePreference(opened.store));
+        } catch {
+          setError('Could not load appearance settings.', 'appearance');
+        }
         setRuntime(opened);
         setError(null, 'runtime');
       })
       .catch((error) => setError(message(error), 'runtime'));
-    return NetInfo.addEventListener((state) =>
-      setOnline(Boolean(state.isConnected && state.isInternetReachable !== false)),
-    );
+    return NetInfo.addEventListener((state) => setOnline(canReachInternet(state)));
   }, []);
   useEffect(() => {
     if (!runtime?.client) return;
@@ -98,9 +125,16 @@ export function AppStateProvider({ children }: PropsWithChildren) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let retryCount = 0;
     const retry = async () => {
-      if (cancelled || !authorized || retrying) return;
+      if (cancelled || retrying) return;
       retrying = true;
       try {
+        if (!(await runtime.sessions.hasPendingDeletions())) {
+          retryCount = 0;
+          return;
+        }
+        const { data, error } = await runtime.client!.auth.getSession();
+        if (error) throw error;
+        if (data.session?.user.id !== runtime.sessions.actor.identityId) return;
         const rejected = await runtime.sessions.syncPendingDeletions();
         setError(null, 'pending-deletions');
         for (const deletion of rejected)
@@ -127,7 +161,7 @@ export function AppStateProvider({ children }: PropsWithChildren) {
       }
     };
     const unsubscribe = runtime.sessions.subscribe(() => {
-      if (authorized && !timer) {
+      if (!timer) {
         retryCount = 0;
         void retry();
       }
@@ -179,6 +213,9 @@ export function AppStateProvider({ children }: PropsWithChildren) {
     <AppStateContext.Provider
       value={{
         runtime,
+        appearance,
+        mode,
+        setAppearance,
         error,
         accountSyncFailed,
         accountSyncRecovered,

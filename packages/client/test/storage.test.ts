@@ -210,10 +210,11 @@ it('persists activity timestamps and migrates older saved games without losing t
 
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime('2026-11-19T22:00:00Z');
-  const migrated = await sessions.list();
+  const restarted = new GameSessions(store, actor);
+  const migrated = await restarted.list();
   vi.useRealTimers();
   expect(migrated.map(({ game: saved }) => saved.name)).toContain('Old saved game');
-  expect(await sessions.resume('old-game')).toMatchObject({
+  expect(await restarted.resume('old-game')).toMatchObject({
     createdAt: '2026-11-19T22:00:00.000Z',
     lastActivityAt: '2026-11-19T22:00:00.000Z',
   });
@@ -385,6 +386,81 @@ it('keeps a cloud game saved when the server rejects deletion', async () => {
   expect((await sessions.list()).map(({ game: saved }) => saved.id)).toEqual([game.id]);
 });
 
+it('requires a connection for the whole batch when a Past shared game is selected', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const shared = createGame({ name: 'Shared Past game' }, actor);
+  const deleteRemote = vi.fn<Transport['delete']>().mockResolvedValue(undefined);
+  const sessions = new GameSessions(store, actor, {
+    publish: async (record) => record.game,
+    fetch: async () => shared,
+    mutate: async () => shared,
+    sync: async () => ({ game: shared, plan: null }),
+    resolve: async () => shared,
+    join: async () => ({ game: null, gameId: shared.id }),
+    delete: deleteRemote,
+  });
+  const local = await sessions.create({ name: 'Local game' });
+  await sessions.cacheRemote({ ...shared, shared: true, lifecycle: 'confirmed' });
+
+  await expect(sessions.deleteGames([local.id, shared.id], { online: false })).rejects.toThrow(
+    'Connect to the internet to delete the selected games.',
+  );
+  expect(deleteRemote).not.toHaveBeenCalled();
+  expect(await sessions.list()).toHaveLength(2);
+  expect(await sessions.hasPendingDeletions()).toBe(false);
+
+  const localPast = await sessions.create({ name: 'Local Past game' });
+  await sessions.dispatch(localPast.id, { type: 'confirm', basis: 'no_winner' });
+  await expect(sessions.deleteGames([local.id, localPast.id], { online: false })).resolves.toEqual({
+    deletedIds: [local.id, localPast.id],
+    failures: [],
+  });
+  await expect(sessions.deleteGames([shared.id], { online: true })).resolves.toEqual({
+    deletedIds: [shared.id],
+    failures: [],
+  });
+  expect(deleteRemote).toHaveBeenCalledExactlyOnceWith(shared.id, actor, 'confirmed');
+  await sessions.cacheRemote({ ...shared, shared: true, lifecycle: 'confirmed' });
+  expect(await sessions.list()).toEqual([]);
+});
+
+it('reports a failed shared deletion and leaves that game available to retry', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const shared = createGame({ name: 'Shared game' }, actor);
+  const deleteRemote = vi
+    .fn<Transport['delete']>()
+    .mockRejectedValue(new Error('Connection lost.'));
+  const sessions = new GameSessions(store, actor, {
+    publish: async (record) => record.game,
+    fetch: async () => shared,
+    mutate: async () => shared,
+    sync: async () => ({ game: shared, plan: null }),
+    resolve: async () => shared,
+    join: async () => ({ game: null, gameId: shared.id }),
+    delete: deleteRemote,
+  });
+  const local = await sessions.create({ name: 'Local game' });
+  await sessions.cacheRemote({ ...shared, shared: true });
+
+  await expect(sessions.deleteGames([local.id, shared.id], { online: true })).resolves.toEqual({
+    deletedIds: [local.id],
+    failures: [{ gameId: shared.id, gameName: 'Shared game', message: 'Connection lost.' }],
+  });
+  expect((await sessions.list()).map(({ game }) => game.id)).toEqual([shared.id]);
+  expect(await sessions.hasPendingDeletions()).toBe(false);
+
+  deleteRemote.mockResolvedValue(undefined);
+  await expect(sessions.deleteGames([shared.id], { online: true })).resolves.toEqual({
+    deletedIds: [shared.id],
+    failures: [],
+  });
+  expect(await sessions.list()).toEqual([]);
+});
+
 it('queues an online deletion after a transient server failure', async () => {
   const store = new SqliteStore(database());
   await store.initialize();
@@ -551,6 +627,162 @@ it('migrates a hidden pending deletion so a later rejection restores it to the c
   expect(await sessions.hasPendingDeletion(game.id)).toBe(false);
 });
 
+it('preserves the Host outbox when a signed-out Guest joins the same game and signs back in', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'account', deviceId: 'phone', epoch: 1 };
+  const game = { ...createGame({}, actor, 'rejoined-game'), shared: true };
+  const transport: Transport = {
+    publish: async (record) => record.game,
+    fetch: async () => game,
+    delete: async () => {},
+    mutate: async () => game,
+    sync: async () => ({ game, plan: null }),
+    resolve: async () => game,
+    join: async () => ({ game, gameId: game.id }),
+  };
+  const sessions = new GameSessions(store, actor, transport);
+  await sessions.cacheRemote(game);
+  await sessions.dispatch(
+    game.id,
+    { type: 'pause', paused: true },
+    { id: 'local-pause', offline: true },
+  );
+
+  await sessions.migrateIdentity('guest', { retainCloudOwnership: true });
+  await sessions.join('ABC123', 'Guest', 'spectator');
+  expect((await sessions.resume(game.id)).game.paused).toBe(false);
+  await sessions.migrateIdentity(actor.identityId);
+
+  const restored = await sessions.resume(game.id);
+  expect(restored.game.paused).toBe(true);
+  expect(restored.queue.map(({ id }) => id)).toEqual(['local-pause']);
+  expect(await sessions.list()).toHaveLength(1);
+});
+
+it('does not save a completed join under an identity that changed while joining', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'guest', deviceId: 'phone', epoch: 1 };
+  const game = { ...createGame({}, { ...actor, identityId: 'different-host' }), shared: true };
+  let finishJoin!: (joined: { game: typeof game; gameId: string }) => void;
+  const response = new Promise<{ game: typeof game; gameId: string }>((resolve) => {
+    finishJoin = resolve;
+  });
+  const sessions = new GameSessions(store, actor, {
+    publish: async () => game,
+    fetch: async () => game,
+    delete: async () => {},
+    mutate: async () => game,
+    sync: async () => ({ game, plan: null }),
+    resolve: async () => game,
+    join: () => response,
+  });
+
+  const join = sessions.join('ABC234', 'Guest', 'spectator');
+  await sessions.migrateIdentity('account');
+  finishJoin({ game, gameId: game.id });
+  await expect(join).rejects.toMatchObject({ code: 'unauthorized' });
+
+  expect(await sessions.list()).toEqual([]);
+});
+
+it('replays a queued Host deletion only after the Host signs back in after restart', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'account', deviceId: 'phone', epoch: 1 };
+  const game = { ...createGame({}, actor, 'signed-out-deletion'), shared: true };
+  const remove = vi.fn<Transport['delete']>(async (_id, requester) => {
+    if (requester.identityId !== actor.identityId)
+      throw new GameError('forbidden', 'Only the Host can delete the game.');
+  });
+  const transport: Transport = {
+    publish: async (record) => record.game,
+    fetch: async () => game,
+    delete: remove,
+    mutate: async () => game,
+    sync: async () => ({ game, plan: null }),
+    resolve: async () => game,
+    join: async () => ({ game, gameId: game.id }),
+  };
+  let sessions = new GameSessions(store, actor, transport);
+  await sessions.cacheRemote(game);
+  await sessions.deleteGame(game.id, { offline: true });
+  await sessions.migrateIdentity('guest', { retainCloudOwnership: true });
+  sessions = new GameSessions(store, { ...actor, identityId: 'guest' }, transport);
+  await sessions.join('ABC123', 'Guest', 'spectator');
+  expect((await sessions.list()).map((record) => record.game.id)).toEqual([game.id]);
+  expect(await sessions.hasPendingDeletions()).toBe(false);
+  expect(await sessions.hasPendingDeletion(game.id)).toBe(false);
+  await expect(sessions.syncPendingDeletions()).resolves.toEqual([]);
+  expect(remove).not.toHaveBeenCalled();
+
+  await sessions.migrateIdentity(actor.identityId);
+  expect(await sessions.list()).toEqual([]);
+  expect(await sessions.hasPendingDeletion(game.id)).toBe(true);
+  await expect(sessions.syncPendingDeletions()).resolves.toEqual([]);
+  expect(remove).toHaveBeenCalledExactlyOnceWith(game.id, actor);
+  expect(await sessions.hasPendingDeletions()).toBe(false);
+  expect(await sessions.list()).toEqual([]);
+});
+
+it('explicitly shares a Server-cleared device game with its previously backed up scores', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'account', deviceId: 'phone', epoch: 1 };
+  const sessions = new GameSessions(store, actor, {
+    fetch: async () => {
+      throw new GameError('not_found', 'Game gone.');
+    },
+    sync: async () => {
+      throw new GameError('not_found', 'Game gone.');
+    },
+    delete: async () => {},
+    mutate: async () => {
+      throw new Error('Unexpected mutation.');
+    },
+    resolve: async () => {
+      throw new Error('Unexpected reconciliation.');
+    },
+    join: async () => {
+      throw new Error('Unexpected join.');
+    },
+    publish: async (record, requester, share) => {
+      const game = record.queue.reduce(
+        (current, operation) => applyOperation(current, requester, operation),
+        createGame(record.setup, requester, record.game.id),
+      );
+      if (share === false) return game;
+      return applyOperation(game, requester, {
+        id: 'sharing-the-rebuilt-game',
+        at: '2026-12-02T20:00:00Z',
+        command: { type: 'share', code: 'ABC234' },
+        offline: false,
+      });
+    },
+  });
+  const game = await sessions.create({ name: 'At home', players: ['Ada'] });
+  const score = (value: number) => ({
+    type: 'score' as const,
+    subjectId: game.players[0]!.id,
+    trackerId: game.settings.primaryTrackerId,
+    value,
+  });
+  await sessions.dispatch(game.id, score(5));
+  await sessions.backup(game.id);
+  await sessions.dispatch(game.id, score(2), { offline: true });
+  await sessions.deleteCloudGames([game], game.lifecycle, actor.identityId, {
+    keepDeviceCopies: true,
+  });
+  await sessions.dispatch(game.id, score(3));
+
+  const shared = await sessions.publish(game.id);
+
+  expect(shared.shared).toBe(true);
+  expect(shared.scores.map(({ value }) => value)).toEqual([5, 2, 3]);
+  expect((await sessions.resume(game.id)).queue).toEqual([]);
+});
+
 it('evicts a remotely deleted shared game from this device and preserves Saved players', async () => {
   const store = new SqliteStore(database());
   await store.initialize();
@@ -563,6 +795,55 @@ it('evicts a remotely deleted shared game from this device and preserves Saved p
 
   expect(await sessions.list()).toEqual([]);
   expect(await sessions.savedPlayers()).toMatchObject([{ id: saved.id, name: 'Ada' }]);
+});
+
+it('saves a Player added to an ongoing game when requested', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  const sessions = new GameSessions(store, actor);
+  const game = await sessions.create({ players: ['Ada'] });
+  const options = { savePlayer: true };
+
+  await sessions.dispatch(game.id, { type: 'add_player', name: '  Lin  ' }, options);
+
+  const restarted = new GameSessions(store, actor);
+  expect((await restarted.resume(game.id)).game.players.map(({ name }) => name)).toEqual([
+    'Ada',
+    'Lin',
+  ]);
+  expect(await restarted.savedPlayers()).toMatchObject([{ name: 'Lin' }]);
+});
+
+it('keeps an existing Saved player and still adds the Player to the game', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const sessions = new GameSessions(store, { identityId: 'host', deviceId: 'phone', epoch: 1 });
+  const game = await sessions.create({ players: ['Ada'] });
+  const existing = await sessions.savePlayer('Lin');
+
+  await sessions.dispatch(game.id, { type: 'add_player', name: 'lin' }, { savePlayer: true });
+
+  expect((await sessions.resume(game.id)).game.players.map(({ name }) => name)).toEqual([
+    'Ada',
+    'lin',
+  ]);
+  expect(await sessions.savedPlayers()).toEqual([existing]);
+});
+
+it('adds a Player to the game only when saving is turned off', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const sessions = new GameSessions(store, { identityId: 'host', deviceId: 'phone', epoch: 1 });
+  const game = await sessions.create({ players: ['Ada'] });
+
+  await sessions.dispatch(game.id, { type: 'add_player', name: 'Lin' }, { savePlayer: false });
+
+  expect((await sessions.resume(game.id)).game.players.map(({ name }) => name)).toEqual([
+    'Ada',
+    'Lin',
+  ]);
+  expect(await sessions.savedPlayers()).toEqual([]);
 });
 
 it('orders Saved players by recent game use, with alphabetical ties and a selectable alphabetical order', async () => {
@@ -880,4 +1161,84 @@ it('reasserts local Table rules when sync reports an already-applied operation',
     patch: settingsPatch,
   });
   expect(saved.syncError).toContain('waiting to sync');
+});
+
+it('remembers which account has a cloud copy through preset edits and sign-out', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const sessions = new GameSessions(store, { identityId: 'account', deviceId: 'phone', epoch: 1 });
+  const setup = {
+    players: ['Ada'],
+    trackers: [{ name: 'Points', startingValue: 0 }],
+  };
+  const preset = await sessions.savePreset('Rules', setup);
+  await sessions.cachePreset({ ...preset, cloud: true });
+  await sessions.savePreset('Edited rules', setup, preset.id);
+  await sessions.renamePreset(preset.id, 'Renamed rules');
+  await sessions.migrateIdentity('guest');
+
+  expect(await sessions.presets()).toEqual([
+    expect.objectContaining({
+      id: preset.id,
+      name: 'Renamed rules',
+      ownerId: 'guest',
+      cloud: false,
+      cloudOwnerId: 'account',
+    }),
+  ]);
+});
+
+it('deletes only the selected Rule presets and can retry the same selection', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const sessions = new GameSessions(store, { identityId: 'guest', deviceId: 'phone', epoch: 1 });
+  const setup = { players: [], trackers: [{ name: 'Points', startingValue: 0 }] };
+  const first = await sessions.savePreset('First', setup);
+  const second = await sessions.savePreset('Second', setup);
+  const kept = await sessions.savePreset('Kept', setup);
+  const selected = [first.id, second.id];
+
+  await sessions.deletePresets(selected);
+  await sessions.deletePresets(selected);
+
+  expect((await sessions.presets()).map(({ id }) => id)).toEqual([kept.id]);
+});
+
+it('clears device copies and queued changes without retiring account data or restoring cleared copies', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'account', deviceId: 'phone', epoch: 1 };
+  let sessions = new GameSessions(store, actor);
+  const shared = { ...createGame({ players: ['Ada'] }, actor, 'shared'), shared: true };
+  const past = {
+    ...createGame({ players: ['Ada'] }, actor, 'past'),
+    lifecycle: 'confirmed' as const,
+  };
+  await sessions.cacheRemote(shared);
+  await sessions.cacheRemote(past);
+  const local = await sessions.create({ players: ['Ada'] });
+  await sessions.rememberVoiceNickname(shared.id, 'A', shared.players[0]!.id);
+  await sessions.deleteGame(shared.id, { offline: true });
+  const preset = await sessions.savePreset('House rules', {});
+  await sessions.cachePreset({ ...preset, cloud: true });
+  await sessions.savePlayer('Ada');
+  await sessions.setPreference('appearance', 'dark');
+
+  await sessions.clearLocalGames('active');
+  await sessions.deletePresets([preset.id], { hideFromRestore: true });
+  await sessions.clearSavedPlayers();
+
+  sessions = new GameSessions(store, actor);
+  await sessions.cacheRemote(shared, { restoring: true });
+  await sessions.cachePreset({ ...preset, cloud: true }, { restoring: true });
+  expect((await sessions.list()).map(({ game }) => game.id)).toEqual([past.id]);
+  await expect(sessions.resume(local.id)).rejects.toMatchObject({ code: 'not_found' });
+  expect(await sessions.hasPendingDeletions()).toBe(false);
+  expect(await sessions.presets()).toEqual([]);
+  expect(await sessions.savedPlayers()).toEqual([]);
+  expect(await sessions.preference('appearance', 'auto')).toBe('dark');
+  expect(sessions.actor).toEqual(actor);
+
+  await sessions.cacheRemote(shared);
+  expect(await sessions.voiceNicknames(shared.id)).toEqual({});
 });

@@ -26,6 +26,22 @@
       "expo-router",
       "expo-sqlite",
       "expo-secure-store",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow Tallywise to record a spoken score for your game.",
+          "speechRecognitionPermission": "Allow Tallywise to recognize spoken scores on this device.",
+          "androidSpeechServicePackages": ["com.google.android.as"]
+        }
+      ],
+      [
+        "llama.rn",
+        {
+          "enableEntitlements": false,
+          "forceCxx20": true,
+          "enableOpenCLAndHexagon": false
+        }
+      ],
       ["expo-camera", { "cameraPermission": "Scan a Tallywise game invitation." }]
     ]
   }

@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import QRCode from 'react-native-qrcode-svg';
 import { SymbolView } from 'expo-symbols';
+import Constants from 'expo-constants';
 import {
   calculatedResult,
   canAddScoreFor,
@@ -50,7 +51,16 @@ import {
   styles,
 } from './ui';
 import { Controls } from './Controls';
+import { BackSwipe, BackSwipeScrollView } from './BackSwipe';
+import { confirmOngoingGameDeletion } from './confirm-game-deletion';
 import { scoreCardBackground, scoreCardTints } from './score-card-colors';
+import { VoiceReviewSheet } from './VoiceReviewSheet';
+import { VoiceCaptureSheet } from './VoiceCaptureSheet';
+import { interpretVoiceTranscript, type VoiceDraftRow } from './voice-score-entry';
+import { interpretWithLocalModel } from './voice-model';
+
+const voiceButtonSize = 58;
+const voiceButtonMargin = 22;
 
 function gameInvitationUrl(code: string) {
   const origin = process.env.EXPO_PUBLIC_JOIN_URL;
@@ -85,7 +95,15 @@ export function GameScreen({
   const [scoreDetail, setScoreDetail] = useState<Score | null>(null);
   const [finishOpen, setFinishOpen] = useState(false);
   const [joinBanner, setJoinBanner] = useState<string | null>(null);
+  const [voiceEntry, setVoiceEntry] = useState<{
+    sample: boolean;
+    transcript: string;
+    rows: VoiceDraftRow[];
+    processing?: boolean;
+    interpretationError?: string;
+  } | null>(null);
   const seenEventIds = useRef<Set<string> | null>(null);
+  const deletingGame = useRef(false);
   const [refreshLatest] = useState(() => createLatestRefresh());
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{
@@ -100,6 +118,7 @@ export function GameScreen({
       await refreshLatest(() => runtime.sessions.resume(gameId), setRecord);
     } catch (error) {
       if (error instanceof GameError && error.code === 'not_found') {
+        if (deletingGame.current) return;
         setRecord(null);
         Alert.alert('Game deleted', 'The host removed this shared game.');
         onBack();
@@ -115,7 +134,7 @@ export function GameScreen({
     });
   }, [gameId, runtime]);
   useEffect(() => {
-    if (!record || record.cloud || !runtime.client || !online) return;
+    if (!record || record.cloud || record.deviceOnly || !runtime.client || !online) return;
     void runtime.client.auth
       .getSession()
       .then(async ({ data }) => {
@@ -127,10 +146,11 @@ export function GameScreen({
           await runtime.sessions.backup(gameId);
       })
       .catch((error) => setError(message(error)));
-  }, [gameId, record?.game.id, record?.cloud, runtime, online]);
+  }, [gameId, record?.game.id, record?.cloud, record?.deviceOnly, runtime, online]);
   useEffect(() => {
     if ((!record?.game.shared && !record?.cloud) || !runtime.remote || !online) return;
     let stopped = false;
+    const ownerId = runtime.sessions.actor.identityId;
     const sync = async () => {
       try {
         const pending = await runtime.sessions.sync(gameId);
@@ -142,10 +162,15 @@ export function GameScreen({
           .maybeSingle();
         if (!stopped) setHostSeen(presence.data?.last_seen ?? null);
         const saved = await runtime.sessions.resume(gameId);
-        if (saved.game.hostId === runtime.sessions.actor.identityId)
+        const actor = runtime.sessions.actor;
+        if (
+          !stopped &&
+          saved.game.hostId === actor.identityId &&
+          saved.game.editor.deviceId === actor.deviceId
+        )
           await runtime.client!.rpc('host_heartbeat', {
             game_key: gameId,
-            device_id: runtime.sessions.actor.deviceId,
+            device_id: actor.deviceId,
             editor_epoch: saved.game.editor.epoch,
           });
       } catch (error) {
@@ -157,7 +182,8 @@ export function GameScreen({
       void sync();
     }, 12000);
     const unsubscribe = runtime.remote.subscribe(gameId, (deleted) => {
-      if (deleted) void runtime.sessions.forgetRemote(gameId);
+      if (stopped || runtime.sessions.actor.identityId !== ownerId) return;
+      if (deleted) void runtime.sessions.forgetRemote(gameId, ownerId);
       else void sync();
     });
     return () => {
@@ -204,17 +230,40 @@ export function GameScreen({
   }, [resumeShare, record?.game.id]);
   if (!record)
     return (
-      <View style={styles.content}>
-        <Text style={styles.body}>Opening your game…</Text>
-        <ErrorText error={error} />
-        <Button title="Back" onPress={onBack} />
-      </View>
+      <BackSwipe onBack={onBack}>
+        <View style={styles.content}>
+          <Text style={styles.body}>Opening your game…</Text>
+          <ErrorText error={error} />
+          <Button title="Back" onPress={onBack} />
+        </View>
+      </BackSwipe>
     );
   const game = record.game;
   const host = game.hostId === runtime.sessions.actor.identityId;
+  const showVoiceButton = host && game.lifecycle === 'active';
   const round = currentRound(game);
   const rows = leaderboard(game);
   const confirmed = game.confirmations.at(-1);
+  const voiceSubjects = subjects(game).map(({ id, name }) => ({ id, name }));
+  const sampleVoiceAvailable = __DEV__ && Constants.appOwnership === 'expo';
+  function openVoiceEntry() {
+    if (sampleVoiceAvailable) {
+      const sampleSubjects = voiceSubjects.slice(0, 4);
+      const clauses = sampleSubjects.map(
+        (subject, index) =>
+          `${subject.name} ${index === 1 || index === 3 ? 'lost' : 'got'} ${index === 1 || index === 3 ? 7 : index === 2 ? 4 : 5}${index === 1 || index === 3 ? '' : ' points'}`,
+      );
+      if (clauses.length === 1) clauses.push(`${sampleSubjects[0]!.name} lost 7`);
+      const transcript = clauses.join(', ');
+      setVoiceEntry({
+        sample: true,
+        transcript,
+        rows: interpretVoiceTranscript(transcript, voiceSubjects),
+      });
+      return;
+    }
+    setVoiceEntry({ sample: false, transcript: '', rows: [] });
+  }
   async function run(task: () => Promise<unknown>) {
     setError(null);
     try {
@@ -225,6 +274,24 @@ export function GameScreen({
   }
   async function dispatch(command: Command) {
     await runtime.sessions.dispatch(gameId, command, { offline: !online });
+    await syncChanges();
+  }
+  async function addPlayer(name: string, savePlayer: boolean) {
+    setError(null);
+    try {
+      await runtime.sessions.dispatch(
+        gameId,
+        { type: 'add_player', name },
+        { offline: !online, savePlayer },
+      );
+    } catch (error) {
+      setError(message(error));
+      return false;
+    }
+    void run(syncChanges);
+    return true;
+  }
+  async function syncChanges() {
     const shouldSync = Boolean((game.shared || record!.cloud) && online);
     if (shouldSync) setPlan(await runtime.sessions.sync(gameId));
   }
@@ -374,7 +441,7 @@ export function GameScreen({
                   onClose={() => setSettingsOpen(false)}
                   onDone={() => setSettingsOpen(false)}
                 />
-                <View style={styles.row}>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
                   {(
                     [
                       ['people', 'person.2', 'groups', 'People'],
@@ -387,21 +454,28 @@ export function GameScreen({
                       accessibilityRole="tab"
                       accessibilityState={{ selected: settingsTab === key }}
                       onPress={() => setSettingsTab(key)}
-                      style={[
-                        styles.row,
-                        {
-                          padding: 10,
-                          borderRadius: 12,
-                          backgroundColor: settingsTab === key ? colors.soft : colors.white,
-                        },
-                      ]}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 4,
+                        paddingHorizontal: 4,
+                        paddingVertical: 10,
+                        borderRadius: 12,
+                        backgroundColor: settingsTab === key ? colors.soft : colors.white,
+                      }}
                     >
                       <SymbolView
                         name={{ ios: iosIcon, android: androidIcon }}
                         size={18}
                         tintColor={colors.ink}
                       />
-                      <Text style={styles.body}>
+                      <Text
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        style={{ color: colors.ink, fontSize: 14, fontWeight: '600' }}
+                      >
                         {label}
                         {key === 'people' && pendingRequests ? ` · ${pendingRequests}` : ''}
                       </Text>
@@ -419,8 +493,8 @@ export function GameScreen({
                   <Controls
                     game={game}
                     actorId={runtime.sessions.actor.identityId}
-                    deviceId={runtime.sessions.actor.deviceId}
                     dispatch={(command) => run(() => dispatch(command))}
+                    onAddPlayer={addPlayer}
                     section={
                       settingsTab === 'people'
                         ? 'people'
@@ -449,14 +523,48 @@ export function GameScreen({
                     }
                   />
                 )}
+                {host && settingsTab === 'adjustments' && game.lifecycle === 'active' && (
+                  <Button
+                    title="Delete game"
+                    danger
+                    onPress={() =>
+                      confirmOngoingGameDeletion(record, online, async () => {
+                        if (deletingGame.current) return;
+                        deletingGame.current = true;
+                        try {
+                          await runtime.sessions.deleteGame(gameId, { offline: !online });
+                        } catch (error) {
+                          deletingGame.current = false;
+                          throw error;
+                        }
+                        onBack();
+                      })
+                    }
+                  />
+                )}
                 {!host && <Text style={styles.muted}>Only the host can change game settings.</Text>}
+                <ErrorText error={error} />
               </ScrollView>
             </SafeAreaView>
           </KeyboardAvoidingSurface>
         </Modal>
       ) : (
-        <ScrollView
-          contentContainerStyle={[styles.content, { paddingTop: 0 }]}
+        <BackSwipeScrollView
+          onBack={onBack}
+          blocked={Boolean(
+            podiumOpen ||
+            inviteOpen ||
+            reviewSubject ||
+            scoreDetail ||
+            finishOpen ||
+            editing ||
+            voiceEntry,
+          )}
+          contentContainerStyle={[
+            styles.content,
+            { paddingTop: 0 },
+            showVoiceButton && { paddingBottom: voiceButtonSize + 2 * voiceButtonMargin },
+          ]}
           keyboardShouldPersistTaps="handled"
           stickyHeaderIndices={[0]}
         >
@@ -538,6 +646,20 @@ export function GameScreen({
           )}
           {record.queue.length > 0 && (game.shared || record.cloud) && (
             <Text style={styles.muted}>{record.queue.length} changes waiting to sync</Text>
+          )}
+          {host && game.editor.deviceId !== runtime.sessions.actor.deviceId && (
+            <Card>
+              <Text style={styles.heading}>Another device is editing</Text>
+              <Text style={styles.muted}>
+                Taking over can leave unsynced changes on the other device. Those changes stay
+                available for review there.
+              </Text>
+              <Button
+                title="Take over on this device"
+                disabled={!online}
+                onPress={() => run(() => dispatch({ type: 'takeover', acknowledgeUnsynced: true }))}
+              />
+            </Card>
           )}
           {!!record.reviewQueue?.length && (
             <Card>
@@ -793,7 +915,7 @@ export function GameScreen({
               }
             />
           )}
-        </ScrollView>
+        </BackSwipeScrollView>
       )}
       {podiumOpen && <Podium rows={rows} onClose={() => setPodiumOpen(false)} />}
       {inviteOpen && (
@@ -882,6 +1004,113 @@ export function GameScreen({
             setEditing(null);
           }}
         />
+      )}
+      {showVoiceButton && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            sampleVoiceAvailable ? 'Preview sample voice score entry' : 'Start voice score entry'
+          }
+          onPress={openVoiceEntry}
+          style={({ pressed }) => ({
+            position: 'absolute',
+            right: voiceButtonMargin,
+            bottom: voiceButtonMargin,
+            width: voiceButtonSize,
+            height: voiceButtonSize,
+            borderRadius: voiceButtonSize / 2,
+            backgroundColor: colors.primary,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: pressed ? 0.75 : 1,
+            elevation: 5,
+          })}
+        >
+          <SymbolView
+            name={{ ios: 'mic.fill', android: 'mic' }}
+            size={24}
+            tintColor={colors.primaryText}
+          />
+        </Pressable>
+      )}
+      {voiceEntry && (
+        <Modal
+          visible
+          animationType="slide"
+          presentationStyle="pageSheet"
+          onRequestClose={() => setVoiceEntry(null)}
+        >
+          {voiceEntry.sample || voiceEntry.transcript ? (
+            <VoiceReviewSheet
+              key={`${game.id}:${voiceEntry.sample ? 'sample' : 'dictation'}:${voiceEntry.transcript}`}
+              sample={voiceEntry.sample}
+              processing={voiceEntry.processing}
+              interpretationError={voiceEntry.interpretationError}
+              transcript={voiceEntry.transcript}
+              initialRows={voiceEntry.rows}
+              subjects={voiceSubjects}
+              roundActive={Boolean(round)}
+              onClose={() => setVoiceEntry(null)}
+              onNicknameConfirmed={
+                voiceEntry.sample
+                  ? undefined
+                  : (nickname, subjectId) =>
+                      runtime.sessions.rememberVoiceNickname(gameId, nickname, subjectId)
+              }
+              onRecord={
+                voiceEntry.sample
+                  ? undefined
+                  : async (row) => {
+                      if (!row.subjectId || row.value === null)
+                        throw new Error('Choose a valid subject and score.');
+                      await dispatch({
+                        type: 'score',
+                        subjectId: row.subjectId,
+                        trackerId: game.settings.primaryTrackerId,
+                        value: row.value,
+                        ...(round ? { round: round.number } : {}),
+                      });
+                    }
+              }
+            />
+          ) : (
+            <VoiceCaptureSheet
+              subjects={voiceSubjects}
+              onClose={() => setVoiceEntry(null)}
+              onTranscript={(transcript) => {
+                setVoiceEntry({ sample: false, transcript, rows: [], processing: true });
+                void (async () => {
+                  let nicknames: Record<string, string> = {};
+                  try {
+                    nicknames = await runtime.sessions.voiceNicknames(gameId);
+                    const rows = await interpretWithLocalModel(
+                      transcript,
+                      voiceSubjects,
+                      nicknames,
+                    );
+                    setVoiceEntry((current) =>
+                      current?.transcript === transcript
+                        ? { sample: false, transcript, rows, processing: false }
+                        : current,
+                    );
+                  } catch (error) {
+                    setVoiceEntry((current) =>
+                      current?.transcript === transcript
+                        ? {
+                            sample: false,
+                            transcript,
+                            rows: interpretVoiceTranscript(transcript, voiceSubjects, nicknames),
+                            processing: false,
+                            interpretationError: message(error),
+                          }
+                        : current,
+                    );
+                  }
+                })();
+              }}
+            />
+          )}
+        </Modal>
       )}
     </>
   );

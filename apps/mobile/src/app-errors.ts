@@ -12,3 +12,6 @@ export function updateAppErrors(
 export function latestAppError(errors: AppError[]) {
   return errors.at(-1)?.message ?? null;
 }
+
+export const message = (error: unknown) =>
+  error instanceof Error ? error.message : 'Something went wrong. Please try again.';

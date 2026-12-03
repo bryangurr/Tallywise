@@ -40,16 +40,22 @@ export function JoinScreen({
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!pendingId || !runtime.remote) return;
+    const ownerId = runtime.sessions.actor.identityId;
+    let cancelled = false;
     const timer = setInterval(() => {
       void runtime
         .remote!.fetch(pendingId)
         .then(async (game) => {
-          await runtime.sessions.cacheRemote(game);
-          onJoined(game.id);
+          if (cancelled || ownerId !== runtime.sessions.actor.identityId) return;
+          await runtime.sessions.cacheRemote(game, { ownerId });
+          if (!cancelled && ownerId === runtime.sessions.actor.identityId) onJoined(game.id);
         })
         .catch(() => {});
     }, 5000);
-    return () => clearInterval(timer);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, [pendingId, runtime, onJoined]);
   useEffect(() => {
     const normalized = invitationCode(code);

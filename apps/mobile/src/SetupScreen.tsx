@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
 import type { Game, Setup, Settings } from '@tallywise/domain';
 import type { Preset, SavedPlayer, SavedPlayerSort } from '@tallywise/client';
 import type { Runtime } from './runtime';
+import { BackSwipeScrollView } from './BackSwipe';
 import {
   Button,
   Card,
@@ -61,6 +63,7 @@ function equalRules(left: RuleSetup, right: RuleSetup) {
 
 export function SetupScreen({
   runtime,
+  online,
   initial,
   presetId,
   presetName: initialPresetName,
@@ -69,6 +72,7 @@ export function SetupScreen({
   onBack,
 }: {
   runtime: Runtime;
+  online: boolean;
   initial?: Setup;
   presetId?: string;
   presetName?: string;
@@ -282,25 +286,24 @@ export function SetupScreen({
     ]);
   };
 
+  function goBack() {
+    if (presetId) return onBack();
+    if (step === 'players') setStep('rules');
+    else if (step === 'rules') setStep('name');
+    else onBack();
+  }
+
   return (
     <>
-      <ScrollView
+      <BackSwipeScrollView
+        onBack={goBack}
+        blocked={Boolean(modal || renameId)}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
       >
         <View style={styles.between}>
-          <Button
-            title="‹ Back"
-            secondary
-            small
-            onPress={() => {
-              if (presetId) return onBack();
-              if (step === 'players') setStep('rules');
-              else if (step === 'rules') setStep('name');
-              else onBack();
-            }}
-          />
+          <Button title="‹ Back" secondary small onPress={goBack} />
           <Text style={styles.label}>
             {step === 'name' ? '1 of 3' : step === 'rules' ? '2 of 3' : '3 of 3'}
           </Text>
@@ -328,7 +331,7 @@ export function SetupScreen({
                 onPress={() =>
                   Alert.alert(
                     'Delete Rule preset?',
-                    `${presetName} will be removed from this device.`,
+                    `${presetName} and any cloud copy will be permanently deleted. This cannot be undone.`,
                     [
                       { text: 'Cancel', style: 'cancel' },
                       {
@@ -339,8 +342,7 @@ export function SetupScreen({
                             const preset = (await runtime.sessions.presets()).find(
                               (item) => item.id === presetId,
                             );
-                            if (preset) await runtime.deleteCloudPreset(preset);
-                            await runtime.sessions.deletePreset(presetId);
+                            if (preset) await runtime.deletePresets([preset], { online });
                             onBack();
                           });
                         },
@@ -657,7 +659,7 @@ export function SetupScreen({
           </>
         )}
         <ErrorText error={error} />
-      </ScrollView>
+      </BackSwipeScrollView>
 
       <Modal
         visible={modal === 'presets'}
@@ -666,7 +668,7 @@ export function SetupScreen({
         allowSwipeDismissal
         onRequestClose={() => setModal(null)}
       >
-        <KeyboardAvoidingSurface>
+        <SafeAreaView style={styles.page}>
           <SheetHandle onDismiss={() => setModal(null)} />
           <ScrollView
             contentContainerStyle={styles.content}
@@ -690,7 +692,7 @@ export function SetupScreen({
               ))
             )}
           </ScrollView>
-        </KeyboardAvoidingSurface>
+        </SafeAreaView>
       </Modal>
 
       <Modal
@@ -721,9 +723,10 @@ export function SetupScreen({
         allowSwipeDismissal
         onRequestClose={closePlayerPicker}
       >
-        <KeyboardAvoidingSurface>
+        <SafeAreaView style={styles.page}>
           <SheetHandle onDismiss={closePlayerPicker} />
           <ScrollView
+            automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
             contentContainerStyle={styles.content}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
@@ -828,7 +831,7 @@ export function SetupScreen({
               <ErrorText error={error} />
             </Card>
           </ScrollView>
-        </KeyboardAvoidingSurface>
+        </SafeAreaView>
       </Modal>
 
       <Modal

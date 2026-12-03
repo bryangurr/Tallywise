@@ -16,8 +16,12 @@ _Avoid_: preset
 A game session that has not been finished; it remains ongoing while paused or while offline changes need review.
 _Avoid_: active game
 
+**Past game**:
+A game session whose result has been confirmed.
+_Avoid_: finished game
+
 **Game deletion**:
-The Host's permanent removal of an Ongoing game and its game-specific data; for a shared game, deletion applies to all participants.
+The Host's permanent removal of an Ongoing or Past game and its game-specific data; for a shared game, deletion applies to all participants.
 _Avoid_: player removal
 
 **Score tracker**:
@@ -35,6 +39,10 @@ _Avoid_: main score
 **Score change**:
 An addition to or subtraction from a player or team's tracker total.
 _Avoid_: score overwrite
+
+**Voice score batch**:
+One or more proposed Score changes interpreted from one spoken recording and presented together for the Host to review.
+_Avoid_: voice transcript
 
 **Score submission permission**:
 A game's rule that determines whether a person may submit a Score change for a Player or Team.
