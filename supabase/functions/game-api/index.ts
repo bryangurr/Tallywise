@@ -26,6 +26,11 @@ const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('fetch'), gameId: identifier }),
   z.object({ action: z.literal('delete'), gameId: identifier }),
   z.object({
+    action: z.literal('delete_scoped'),
+    gameId: identifier,
+    lifecycle: z.enum(['active', 'confirmed']),
+  }),
+  z.object({
     action: z.literal('mutate'),
     gameId: identifier,
     operation: operationSchema,
@@ -113,7 +118,12 @@ Deno.serve(async (request) => {
       case 'fetch':
         return respond(await server.fetch(body.gameId, actor));
       case 'delete':
-        await server.delete(body.gameId, actor);
+      case 'delete_scoped':
+        await server.delete(
+          body.gameId,
+          actor,
+          body.action === 'delete_scoped' ? body.lifecycle : undefined,
+        );
         return respond({ deleted: true });
       case 'mutate':
         return respond(await server.mutate(body.gameId, body.operation, actor));

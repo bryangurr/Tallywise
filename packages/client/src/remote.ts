@@ -61,8 +61,10 @@ export class SupabaseTransport implements Transport {
   fetch(gameId: string) {
     return this.request<Game>({ action: 'fetch', gameId });
   }
-  async delete(gameId: string) {
-    await this.request<{ deleted: true }>({ action: 'delete', gameId });
+  async delete(gameId: string, _actor?: Actor, lifecycle?: Game['lifecycle']) {
+    await this.request<{ deleted: true }>(
+      lifecycle ? { action: 'delete_scoped', gameId, lifecycle } : { action: 'delete', gameId },
+    );
   }
   mutate(gameId: string, operation: Operation, actor: Actor) {
     return this.request<Game>({
@@ -139,6 +141,7 @@ function isResponseContext(value: unknown): value is Pick<Response, 'status' | '
 }
 
 function rejectionMessage(operation: string, status: number | null) {
+  if (operation === 'delete_scoped') operation = 'delete';
   if (status === 401) return 'Your sign-in has expired. Sign in again, then retry this request.';
   if (status === 403)
     return `You do not have permission to ${operation.replaceAll('_', ' ')}. Ask the game host to check your access.`;
