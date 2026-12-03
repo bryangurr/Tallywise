@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import NetInfo from '@react-native-community/netinfo';
 import { StatusBar } from 'expo-status-bar';
 import { SymbolView } from 'expo-symbols';
 import { deriveLibraryView, type Preset, type SavedGame } from '@tallywise/client';
@@ -185,6 +186,11 @@ function Library({
   const [loaded, setLoaded] = useState(false);
   const [gameFilter, setGameFilter] = useState<'home' | 'ongoing' | 'past'>('home');
   const [previewGameId, setPreviewGameId] = useState<string | null>(null);
+  const [selectedGameIds, setSelectedGameIds] = useState<string[] | null>(null);
+  const [deletingGames, setDeletingGames] = useState(false);
+  useEffect(() => {
+    if (presetsOnly) setSelectedGameIds(null);
+  }, [presetsOnly]);
   const [presetLayout, setPresetLayout] = useState<'cards' | 'list'>('cards');
   useEffect(() => {
     const refresh = async () => {
@@ -230,7 +236,132 @@ function Library({
         ? library.ongoing
         : library.homeOngoing;
   const canDeleteOngoing = gameFilter === 'home' || gameFilter === 'ongoing';
-  const previewGame = !presetsOnly && games.find(({ game }) => game.id === previewGameId);
+  const editingGames = selectedGameIds !== null;
+  const canSelectGame = (record: SavedGame) =>
+    record.game.hostId === runtime.sessions.actor.identityId;
+  const selectedGames = visibleGames.filter(
+    (record) => canSelectGame(record) && selectedGameIds?.includes(record.game.id),
+  );
+  const requiresInternet = selectedGames.some(({ game, cloud }) => game.shared || cloud);
+  const selectGame = (id: string) => {
+    setSelectedGameIds((ids) =>
+      ids?.includes(id) ? ids.filter((item) => item !== id) : [...(ids ?? []), id],
+    );
+  };
+  const showGames = (filter: typeof gameFilter) => {
+    setSelectedGameIds(null);
+    setGameFilter(filter);
+  };
+  const deleteSelectedGames = async () => {
+    setDeletingGames(true);
+    try {
+      const network = requiresInternet ? await NetInfo.fetch() : null;
+      const { deletedIds, failures } = await runtime.sessions.deleteGames(
+        selectedGames.map(({ game }) => game.id),
+        { online: network?.isInternetReachable === true },
+      );
+      setSelectedGameIds(failures.length ? failures.map(({ gameId }) => gameId) : null);
+      if (failures.length) {
+        const detail = failures
+          .slice(0, 3)
+          .map(({ gameName, message }) => `${gameName} — ${message}`);
+        if (failures.length > detail.length) {
+          detail.push(`And ${failures.length - detail.length} more.`);
+        }
+        Alert.alert(
+          'Some games could not be deleted',
+          [
+            `Deleted ${deletedIds.length} of ${selectedGames.length} selected games.`,
+            ...detail,
+          ].join('\n\n'),
+        );
+      }
+    } catch (error) {
+      Alert.alert('Could not delete selected games', message(error));
+    } finally {
+      setDeletingGames(false);
+    }
+  };
+  const confirmSelectedGames = () => {
+    const count = selectedGames.length;
+    const noun = count === 1 ? 'game' : 'games';
+    Alert.alert(
+      `Delete ${count} ${noun}?`,
+      `${selectedGames.some(({ game }) => game.shared) ? 'Shared games will be permanently removed for everyone. ' : ''}This cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: `Delete ${count} ${noun}`,
+          style: 'destructive',
+          onPress: () => void deleteSelectedGames(),
+        },
+      ],
+    );
+  };
+  const gamesHeader = (
+    <>
+      <View style={styles.between}>
+        <Text style={styles.heading}>
+          {gameFilter === 'home'
+            ? 'My games'
+            : gameFilter === 'past'
+              ? 'Past games'
+              : 'Ongoing games'}
+        </Text>
+        <Button
+          title={editingGames ? 'Cancel' : 'Edit'}
+          small
+          secondary
+          disabled={deletingGames || (!editingGames && !visibleGames.some(canSelectGame))}
+          onPress={() => {
+            setPreviewGameId(null);
+            setSelectedGameIds(editingGames ? null : []);
+          }}
+        />
+      </View>
+      {editingGames && (
+        <>
+          <View style={styles.between}>
+            <Text style={styles.muted}>{selectedGames.length} selected</Text>
+            <Button
+              title={deletingGames ? 'Deleting…' : 'Delete selected'}
+              small
+              danger
+              disabled={deletingGames || !selectedGames.length || (requiresInternet && !online)}
+              onPress={confirmSelectedGames}
+            />
+          </View>
+          {requiresInternet && !online && (
+            <Text style={styles.muted}>Connect to the internet to delete the selected games.</Text>
+          )}
+        </>
+      )}
+    </>
+  );
+  const gameCards = visibleGames.map((record) => (
+    <GameCard
+      key={record.game.id}
+      record={record}
+      onOpen={editingGames ? selectGame : onOpen}
+      onPreview={editingGames ? undefined : setPreviewGameId}
+      onDelete={
+        !editingGames && canDeleteOngoing && canSelectGame(record)
+          ? () => confirmDelete(record)
+          : undefined
+      }
+      selection={
+        editingGames
+          ? {
+              checked: Boolean(selectedGameIds.includes(record.game.id)),
+              disabled: deletingGames || !canSelectGame(record),
+              hostOnly: !canSelectGame(record),
+            }
+          : undefined
+      }
+    />
+  ));
+  const previewGame =
+    !presetsOnly && !editingGames && games.find(({ game }) => game.id === previewGameId);
   const list = (
     <ScrollView contentContainerStyle={styles.content}>
       <ErrorText error={error} />
@@ -279,8 +410,8 @@ function Library({
         </>
       ) : gameFilter === 'home' ? (
         <>
-          <Text style={styles.heading}>My games</Text>
-          <Button title="Start a game" onPress={onStart} />
+          {gamesHeader}
+          {!editingGames && <Button title="Start a game" onPress={onStart} />}
           <Text style={styles.heading}>Ongoing</Text>
           {library.state === 'loading' ? (
             <View style={{ paddingVertical: 18 }}>
@@ -289,51 +420,26 @@ function Library({
           ) : library.state === 'empty' ? (
             <Text style={styles.muted}>No games are happening right now.</Text>
           ) : (
-            visibleGames.map((record) => (
-              <GameCard
-                key={record.game.id}
-                record={record}
-                onOpen={onOpen}
-                onPreview={setPreviewGameId}
-                onDelete={
-                  canDeleteOngoing && record.game.hostId === runtime.sessions.actor.identityId
-                    ? () => confirmDelete(record)
-                    : undefined
-                }
-              />
-            ))
+            gameCards
           )}
-          {library.hasMoreOngoing && (
-            <Button
-              title="See all ongoing"
-              small
-              secondary
-              onPress={() => setGameFilter('ongoing')}
-            />
+          {!editingGames && library.hasMoreOngoing && (
+            <Button title="See all ongoing" small secondary onPress={() => showGames('ongoing')} />
           )}
-          {library.past.length > 0 && (
-            <Button title="Past games" small secondary onPress={() => setGameFilter('past')} />
+          {!editingGames && library.past.length > 0 && (
+            <Button title="Past games" small secondary onPress={() => showGames('past')} />
           )}
         </>
       ) : (
         <>
-          <Button title="‹ My games" small secondary onPress={() => setGameFilter('home')} />
-          <Text style={styles.heading}>
-            {gameFilter === 'past' ? 'Past games' : 'Ongoing games'}
-          </Text>
-          {visibleGames.map((record) => (
-            <GameCard
-              key={record.game.id}
-              record={record}
-              onOpen={onOpen}
-              onPreview={setPreviewGameId}
-              onDelete={
-                canDeleteOngoing && record.game.hostId === runtime.sessions.actor.identityId
-                  ? () => confirmDelete(record)
-                  : undefined
-              }
-            />
-          ))}
+          <Button
+            title="‹ My games"
+            small
+            secondary
+            disabled={deletingGames}
+            onPress={() => showGames('home')}
+          />
+          {gamesHeader}
+          {gameCards}
         </>
       )}
       {presetsOnly && <Text style={styles.heading}>Rule presets</Text>}
