@@ -9,6 +9,7 @@ import {
   initialAccountSignInState,
 } from './account-sign-in';
 import type { Runtime } from './runtime';
+import { AppearanceSettings, LanguageModelSettings } from './SettingsPreferences';
 import { Button, Card, ErrorText, Field, message, styles } from './ui';
 
 const COOLDOWNS_KEY = 'auth.emailCodeCooldowns';
@@ -35,11 +36,11 @@ export function AccountScreen({
   useEffect(() => {
     let mounted = true;
     void Promise.all([
-      runtime.client?.auth.getUser(),
+      runtime.client?.auth.getSession(),
       runtime.store.get<Record<string, number>>(COOLDOWNS_KEY),
     ]).then(([userResult, savedCooldowns]) => {
       if (!mounted) return;
-      const user = userResult && 'data' in userResult ? userResult.data.user : null;
+      const user = userResult?.data.session?.user;
       if (user && !user.is_anonymous)
         setSignIn({
           ...initialAccountSignInState,
@@ -153,6 +154,9 @@ export function AccountScreen({
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
     >
+      <Text accessibilityRole="header" style={styles.title}>
+        Settings
+      </Text>
       <Card>
         {signIn.signedIn ? (
           <View style={{ gap: 14 }}>
@@ -167,6 +171,7 @@ export function AccountScreen({
                 <Button title="Retry account sync" onPress={retryAccountSync} />
               </View>
             ) : null}
+            <Text style={styles.body}>{signIn.signedIn}</Text>
             <Button
               title="Log out"
               onPress={() =>
@@ -227,6 +232,8 @@ export function AccountScreen({
         An account is required to host a shared game. Local games and joining as a guest do not
         require an account.
       </Text>
+      <AppearanceSettings />
+      <LanguageModelSettings />
     </ScrollView>
   );
 }

@@ -6,19 +6,29 @@ import {
   useState,
   type PropsWithChildren,
 } from 'react';
-import { Alert, AppState } from 'react-native';
+import { Alert, AppState, useColorScheme } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import type { Game } from '@tallywise/domain';
 import type { Preset } from '@tallywise/client';
+import type { ThemeMode } from '@tallywise/theme';
 import { openRuntime, type Runtime } from './runtime';
 import { message } from './ui';
 import { latestAppError, updateAppErrors } from './app-errors';
 import { createAccountRestore } from './account-restore';
+import {
+  loadAppearancePreference,
+  saveAppearancePreference,
+  type AppearancePreference,
+} from './appearance-preference';
+import { setThemeMode } from './theme';
 
 export type AppTab = 'home' | 'presets' | 'join' | 'account';
 
 type AppStateValue = {
   runtime: Runtime | null;
+  appearance: AppearancePreference;
+  mode: ThemeMode;
+  setAppearance: (preference: AppearancePreference) => Promise<void>;
   error: string | null;
   accountSyncFailed: (detail: string) => void;
   accountSyncRecovered: () => void;
@@ -47,6 +57,17 @@ const AppStateContext = createContext<AppStateValue | null>(null);
 
 export function AppStateProvider({ children }: PropsWithChildren) {
   const [runtime, setRuntime] = useState<Runtime | null>(null);
+  const [appearance, setAppearancePreference] = useState<AppearancePreference>('auto');
+  const systemAppearance = useColorScheme();
+  const mode = appearance === 'auto' ? (systemAppearance ?? 'light') : appearance;
+  setThemeMode(mode);
+
+  async function setAppearance(preference: AppearancePreference) {
+    if (!runtime) return;
+    await saveAppearancePreference(runtime.store, preference);
+    setAppearancePreference(preference);
+    setError(null, 'appearance');
+  }
   const [appErrors, setAppErrors] = useState<{ operation: string; message: string }[]>([]);
   const error = latestAppError(appErrors);
   const setError = (next: string | null, operation = 'app') =>
@@ -69,7 +90,12 @@ export function AppStateProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     void openRuntime()
-      .then((opened) => {
+      .then(async (opened) => {
+        try {
+          setAppearancePreference(await loadAppearancePreference(opened.store));
+        } catch {
+          setError('Could not load appearance settings.', 'appearance');
+        }
         setRuntime(opened);
         setError(null, 'runtime');
       })
@@ -179,6 +205,9 @@ export function AppStateProvider({ children }: PropsWithChildren) {
     <AppStateContext.Provider
       value={{
         runtime,
+        appearance,
+        mode,
+        setAppearance,
         error,
         accountSyncFailed,
         accountSyncRecovered,

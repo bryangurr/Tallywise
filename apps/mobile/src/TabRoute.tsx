@@ -2,11 +2,11 @@ import { useCallback, useState } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import App from './App';
-import { styles, useSystemAppearance } from './ui';
-import type { AppTab } from './AppState';
+import { styles } from './ui';
+import { useAppState, type AppTab } from './AppState';
 
 export function TabRoute({ tab }: { tab: AppTab }) {
-  const { mode } = useSystemAppearance();
+  const { mode } = useAppState();
   const [isFocused, setIsFocused] = useState(false);
   const router = useRouter();
   useFocusEffect(
