@@ -311,7 +311,11 @@ export class GameSessions {
       return game;
     });
   }
-  dispatch(gameId: string, command: Command, options: { id?: string; offline?: boolean } = {}) {
+  dispatch(
+    gameId: string,
+    command: Command,
+    options: { id?: string; offline?: boolean; savePlayer?: boolean } = {},
+  ) {
     return this.serial(async () => {
       const record = await this.resume(gameId);
       const actor = { ...this.actor, epoch: record.game.editor.epoch };
@@ -341,8 +345,16 @@ export class GameSessions {
         return game;
       }
       const game = applyOperation(record.game, actor, operation);
-      // One record transaction commits the visible state and its durable outbox together.
-      await this.save({ ...record, game, queue: [...record.queue, operation] });
+      const saveName =
+        options.savePlayer && operation.command.type === 'add_player'
+          ? operation.command.name
+          : undefined;
+      const savedPlayer =
+        saveName && !(await this.findSavedPlayerByName(saveName))
+          ? { id: crypto.randomUUID(), name: saveName, lastUsedAt: operation.at }
+          : undefined;
+      // Commit the visible state, durable outbox, and any new Saved player together.
+      await this.save({ ...record, game, queue: [...record.queue, operation] }, savedPlayer);
       return game;
     });
   }
@@ -636,9 +648,8 @@ export class GameSessions {
     return this.serial(async () => {
       const cleaned = name.trim();
       ensure(cleaned, 'invalid_name', 'Give this player a name.');
-      const players = await this.savedPlayers();
       ensure(
-        !players.some((player) => player.name.toLocaleLowerCase() === cleaned.toLocaleLowerCase()),
+        !(await this.findSavedPlayerByName(cleaned)),
         'duplicate_player',
         'A Saved player with that name already exists.',
       );
@@ -743,7 +754,13 @@ export class GameSessions {
       this.notify();
     });
   }
-  private async save(record: SavedGame) {
+  private async findSavedPlayerByName(name: string) {
+    const normalized = name.toLocaleLowerCase();
+    return (await this.savedPlayers()).find(
+      (player) => player.name.toLocaleLowerCase() === normalized,
+    );
+  }
+  private async save(record: SavedGame, savedPlayer?: SavedPlayer) {
     const createdAt =
       record.createdAt ?? earliestGameActivity(record.game) ?? new Date().toISOString();
     const latestActivityAt = latestGameActivity(record.game);
@@ -757,6 +774,7 @@ export class GameSessions {
         key: 'game:' + record.game.id,
         value: { ...record, createdAt, lastActivityAt },
       },
+      ...(savedPlayer ? [{ key: 'player:' + savedPlayer.id, value: savedPlayer }] : []),
     ]);
     this.notify();
   }

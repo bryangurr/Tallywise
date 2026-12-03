@@ -31,12 +31,14 @@ export function Controls({
   actorId,
   deviceId,
   dispatch,
+  onAddPlayer,
   section = 'all',
 }: {
   game: Game;
   actorId: string;
   deviceId: string;
   dispatch: Dispatch;
+  onAddPlayer: (name: string, savePlayer: boolean) => Promise<boolean>;
   section?: 'all' | 'people' | 'table_rules' | 'adjustments';
 }) {
   const [primary, setPrimary] = useState(game.settings.primaryTrackerId);
@@ -45,6 +47,7 @@ export function Controls({
   const [threshold, setThreshold] = useState(String(game.settings.threshold));
   const [count, setCount] = useState(String(game.settings.plannedRounds));
   const [newPlayer, setNewPlayer] = useState('');
+  const [savePlayer, setSavePlayer] = useState(true);
   const [newTeam, setNewTeam] = useState('');
   const [restoreLife, setRestoreLife] = useState(String(game.settings.threshold + 1));
   const [validation, setValidation] = useState<string | null>(null);
@@ -225,14 +228,37 @@ export function Controls({
                   dispatch={dispatch}
                 />
               ))}
-              <Field label="New player name" value={newPlayer} onChangeText={setNewPlayer} />
+              <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
+                <View style={{ flex: 1 }}>
+                  <Field label="New player name" value={newPlayer} onChangeText={setNewPlayer} />
+                </View>
+                <Pressable
+                  accessibilityRole="checkbox"
+                  accessibilityLabel="Save Player"
+                  accessibilityState={{ checked: savePlayer }}
+                  onPress={() => setSavePlayer((checked) => !checked)}
+                  style={{ minHeight: 50, alignItems: 'center', justifyContent: 'center', gap: 3 }}
+                >
+                  <SymbolView
+                    name={{
+                      ios: savePlayer ? 'checkmark.square.fill' : 'square',
+                      android: savePlayer ? 'check_box' : 'check_box_outline_blank',
+                    }}
+                    size={24}
+                    tintColor={colors.ink}
+                  />
+                  <Text style={styles.muted}>Save Player</Text>
+                </Pressable>
+              </View>
               <Button
                 title="Add player"
                 secondary
                 disabled={!newPlayer.trim()}
                 onPress={async () => {
-                  await dispatch({ type: 'add_player', name: newPlayer });
-                  setNewPlayer('');
+                  if (await onAddPlayer(newPlayer, savePlayer)) {
+                    setNewPlayer('');
+                    setSavePlayer(true);
+                  }
                 }}
               />
             </Card>

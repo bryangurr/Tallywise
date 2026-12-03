@@ -721,7 +721,7 @@ export function SetupScreen({
         allowSwipeDismissal
         onRequestClose={closePlayerPicker}
       >
-        <KeyboardAvoidingSurface>
+        <KeyboardAvoidingSurface style={styles.page}>
           <SheetHandle onDismiss={closePlayerPicker} />
           <ScrollView
             contentContainerStyle={styles.content}

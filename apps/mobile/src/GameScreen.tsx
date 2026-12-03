@@ -257,6 +257,24 @@ export function GameScreen({
   }
   async function dispatch(command: Command) {
     await runtime.sessions.dispatch(gameId, command, { offline: !online });
+    await syncChanges();
+  }
+  async function addPlayer(name: string, savePlayer: boolean) {
+    setError(null);
+    try {
+      await runtime.sessions.dispatch(
+        gameId,
+        { type: 'add_player', name },
+        { offline: !online, savePlayer },
+      );
+    } catch (error) {
+      setError(message(error));
+      return false;
+    }
+    void run(syncChanges);
+    return true;
+  }
+  async function syncChanges() {
     const shouldSync = Boolean((game.shared || record!.cloud) && online);
     if (shouldSync) setPlan(await runtime.sessions.sync(gameId));
   }
@@ -453,6 +471,7 @@ export function GameScreen({
                     actorId={runtime.sessions.actor.identityId}
                     deviceId={runtime.sessions.actor.deviceId}
                     dispatch={(command) => run(() => dispatch(command))}
+                    onAddPlayer={addPlayer}
                     section={
                       settingsTab === 'people'
                         ? 'people'
@@ -482,6 +501,7 @@ export function GameScreen({
                   />
                 )}
                 {!host && <Text style={styles.muted}>Only the host can change game settings.</Text>}
+                <ErrorText error={error} />
               </ScrollView>
             </SafeAreaView>
           </KeyboardAvoidingSurface>

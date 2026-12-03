@@ -11,6 +11,7 @@ import {
   TextInput,
   useColorScheme,
   View,
+  type StyleProp,
   type TextInputProps,
   type ViewStyle,
 } from 'react-native';
@@ -106,10 +107,16 @@ export function useSystemAppearance() {
   setThemeMode(mode);
   return { mode };
 }
-export function KeyboardAvoidingSurface({ children }: { children: ReactNode }) {
+export function KeyboardAvoidingSurface({
+  children,
+  style,
+}: {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) {
   return (
     <KeyboardAvoidingView
-      style={{ flex: 1 }}
+      style={[{ flex: 1 }, style]}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={0}
     >
