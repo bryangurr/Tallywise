@@ -4,7 +4,9 @@ import {
   useEffect,
   useRef,
   useState,
+  type Dispatch,
   type PropsWithChildren,
+  type SetStateAction,
 } from 'react';
 import { Alert, AppState, useColorScheme } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
@@ -36,7 +38,7 @@ type AppStateValue = {
   retryAccountSync: () => void;
   setError: (error: string | null) => void;
   gameId: string | null;
-  setGameId: (id: string | null) => void;
+  setGameId: Dispatch<SetStateAction<string | null>>;
   pendingShareGameId: string | null;
   setPendingShareGameId: (id: string | null) => void;
   setup: boolean;

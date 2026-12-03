@@ -380,8 +380,7 @@ export function ErrorText({ error }: { error: string | null }) {
     </Text>
   ) : null;
 }
-export const message = (error: unknown) =>
-  error instanceof Error ? error.message : 'Something went wrong. Please try again.';
+export { message } from './app-errors';
 export function integerInput(value: string): number {
   if (!/^-?\d+$/.test(value.trim()))
     throw new Error('Enter a whole number. Negative numbers are welcome.');
