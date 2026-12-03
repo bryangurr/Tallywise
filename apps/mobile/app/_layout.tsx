@@ -78,7 +78,12 @@ function TabLayout() {
     >
       <NativeTabs hidden={Boolean(gameId || setup)} {...androidColors}>
         {tabs.map((tab) => (
-          <NativeTabs.Trigger key={tab.name} name={tab.name} accessibilityLabel={tab.label}>
+          <NativeTabs.Trigger
+            key={tab.name}
+            name={tab.name}
+            accessibilityLabel={tab.label}
+            disableAutomaticContentInsets={Platform.OS === 'ios'}
+          >
             <NativeTabs.Trigger.Label>{tab.label}</NativeTabs.Trigger.Label>
             <NativeTabs.Trigger.Icon sf={tab.ios} md={tab.android} />
           </NativeTabs.Trigger>

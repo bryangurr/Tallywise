@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
 import type { Game, Setup, Settings } from '@tallywise/domain';
 import type { Preset, SavedPlayer, SavedPlayerSort } from '@tallywise/client';
@@ -666,7 +667,7 @@ export function SetupScreen({
         allowSwipeDismissal
         onRequestClose={() => setModal(null)}
       >
-        <KeyboardAvoidingSurface>
+        <SafeAreaView style={styles.page}>
           <SheetHandle onDismiss={() => setModal(null)} />
           <ScrollView
             contentContainerStyle={styles.content}
@@ -690,7 +691,7 @@ export function SetupScreen({
               ))
             )}
           </ScrollView>
-        </KeyboardAvoidingSurface>
+        </SafeAreaView>
       </Modal>
 
       <Modal
@@ -721,9 +722,10 @@ export function SetupScreen({
         allowSwipeDismissal
         onRequestClose={closePlayerPicker}
       >
-        <KeyboardAvoidingSurface style={styles.page}>
+        <SafeAreaView style={styles.page}>
           <SheetHandle onDismiss={closePlayerPicker} />
           <ScrollView
+            automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
             contentContainerStyle={styles.content}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
@@ -828,7 +830,7 @@ export function SetupScreen({
               <ErrorText error={error} />
             </Card>
           </ScrollView>
-        </KeyboardAvoidingSurface>
+        </SafeAreaView>
       </Modal>
 
       <Modal
