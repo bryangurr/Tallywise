@@ -930,3 +930,44 @@ it('reasserts local Table rules when sync reports an already-applied operation',
   });
   expect(saved.syncError).toContain('waiting to sync');
 });
+
+it('remembers which account has a cloud copy through preset edits and sign-out', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const sessions = new GameSessions(store, { identityId: 'account', deviceId: 'phone', epoch: 1 });
+  const setup = {
+    players: ['Ada'],
+    trackers: [{ name: 'Points', startingValue: 0 }],
+  };
+  const preset = await sessions.savePreset('Rules', setup);
+  await sessions.cachePreset({ ...preset, cloud: true });
+  await sessions.savePreset('Edited rules', setup, preset.id);
+  await sessions.renamePreset(preset.id, 'Renamed rules');
+  await sessions.migrateIdentity('guest');
+
+  expect(await sessions.presets()).toEqual([
+    expect.objectContaining({
+      id: preset.id,
+      name: 'Renamed rules',
+      ownerId: 'guest',
+      cloud: false,
+      cloudOwnerId: 'account',
+    }),
+  ]);
+});
+
+it('deletes only the selected Rule presets and can retry the same selection', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const sessions = new GameSessions(store, { identityId: 'guest', deviceId: 'phone', epoch: 1 });
+  const setup = { players: [], trackers: [{ name: 'Points', startingValue: 0 }] };
+  const first = await sessions.savePreset('First', setup);
+  const second = await sessions.savePreset('Second', setup);
+  const kept = await sessions.savePreset('Kept', setup);
+  const selected = [first.id, second.id];
+
+  await sessions.deletePresets(selected);
+  await sessions.deletePresets(selected);
+
+  expect((await sessions.presets()).map(({ id }) => id)).toEqual([kept.id]);
+});
