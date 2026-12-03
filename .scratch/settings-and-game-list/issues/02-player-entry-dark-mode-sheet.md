@@ -4,10 +4,10 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+Status: complete
 
-- [ ] In iOS dark mode, the Saved players sheet background and text use readable theme colors.
-- [ ] The Save Player checkbox is initially checked, sits beside the name field, and has “Save Player” beneath it.
-- [ ] The checkbox resets to checked after a successful addition.
-- [ ] Unchecked adds only to the current game; checked saves a new Saved player when needed.
-- [ ] A duplicate Saved player is retained while the game Player is still added successfully.
+- [x] In iOS dark mode, the Saved players sheet background and text use readable theme colors.
+- [x] The Save Player checkbox is initially checked, sits beside the name field, and has “Save Player” beneath it.
+- [x] The checkbox resets to checked after a successful addition.
+- [x] Unchecked adds only to the current game; checked saves a new Saved player when needed.
+- [x] A duplicate Saved player is retained while the game Player is still added successfully.

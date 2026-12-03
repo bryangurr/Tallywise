@@ -4,10 +4,10 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+Status: complete
 
-- [ ] The Presets page header exposes Edit and a clear way to cancel selection mode.
-- [ ] Selection state and selected count are visible; multiple presets can be selected.
-- [ ] One confirmation names the number of presets before deletion.
-- [ ] Deletion removes local and cloud copies when present and reports failures accurately.
-- [ ] In card view, the pencil is aligned beside the preset title at the top-right; list view is unchanged.
+- [x] The Presets page header exposes Edit and a clear way to cancel selection mode.
+- [x] Selection state and selected count are visible; multiple presets can be selected.
+- [x] One confirmation names the number of presets before deletion.
+- [x] Deletion removes local and cloud copies when present and reports failures accurately.
+- [x] In card view, the pencil is aligned beside the preset title at the top-right; list view is unchanged.

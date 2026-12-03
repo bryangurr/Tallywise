@@ -4,11 +4,11 @@
 
 **Blocked by:** 05: Preview games and improve swipe-to-delete.
 
-**Status:** ready-for-agent
+Status: complete
 
-- [ ] Edit mode selects multiple Ongoing or Past games and provides a clear cancel action.
-- [ ] One confirmation names the number of selected games before deletion.
-- [ ] Shared games can be deleted only by their Host and disappear for all participants.
-- [ ] Past shared games can be removed through the authorized server flow.
-- [ ] Shared selections require internet; local-only selections can be removed offline.
-- [ ] Selection mode composes with long-press preview and swipe-to-delete without gesture conflicts.
+- [x] Edit mode selects multiple Ongoing or Past games and provides a clear cancel action.
+- [x] One confirmation names the number of selected games before deletion.
+- [x] Shared games can be deleted only by their Host and disappear for all participants.
+- [x] Past shared games can be removed through the authorized server flow.
+- [x] Shared selections require internet; local-only selections can be removed offline.
+- [x] Selection mode composes with long-press preview and swipe-to-delete without gesture conflicts.

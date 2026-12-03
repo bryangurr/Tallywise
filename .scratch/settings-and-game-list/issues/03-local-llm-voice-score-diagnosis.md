@@ -4,13 +4,13 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+Status: complete
 
-- [ ] A deterministic repro reaches the reported error before the fix and captures the response at the decoder boundary.
-- [ ] The cause is established from actual local inference output.
-- [ ] Representative dictation produces validated review rows after the fix.
-- [ ] Malformed output still fails safely; model output never writes scores without Host confirmation.
-- [ ] Temporary diagnostic logging is removed and audio/transcript remain local.
+- [x] A deterministic repro reaches the reported error before the fix and captures the response at the decoder boundary.
+- [x] The cause is established from actual local inference output.
+- [x] Representative dictation produces validated review rows after the fix.
+- [x] Malformed output still fails safely; model output never writes scores without Host confirmation.
+- [x] Temporary diagnostic logging is removed and audio/transcript remain local.
 
 ## Comments
 

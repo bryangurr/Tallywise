@@ -4,9 +4,9 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+Status: complete
 
-- [ ] The preview lists every Player or Team with its current Primary tracker total.
-- [ ] Long press opens a non-navigating preview that stays visible after release and dismisses by a close gesture or outside tap.
-- [ ] The card follows a left swipe continuously, then settles open or closed with the trash action available.
-- [ ] Long press, swipe-to-delete, and ordinary tap remain distinguishable.
+- [x] The preview lists every Player or Team with its current Primary tracker total.
+- [x] Long press opens a non-navigating preview that stays visible after release and dismisses by a close gesture or outside tap.
+- [x] The card follows a left swipe continuously, then settles open or closed with the trash action available.
+- [x] Long press, swipe-to-delete, and ordinary tap remain distinguishable.

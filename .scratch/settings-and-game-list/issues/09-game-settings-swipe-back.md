@@ -4,9 +4,9 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+Status: complete
 
-- [ ] All three Game Settings tabs fit on one row with equal segments and icon-over-label layout.
-- [ ] Only the Host can delete an Ongoing game from Adjustments, with the existing confirmation and shared-game behavior.
-- [ ] Left-edge swipe follows the visible Back action on screens that have one.
-- [ ] Open sheets, modals, or dialogs prevent swipe-back navigation.
+- [x] All three Game Settings tabs fit on one row with equal segments and icon-over-label layout.
+- [x] Only the Host can delete an Ongoing game from Adjustments, with the existing confirmation and shared-game behavior.
+- [x] Left-edge swipe follows the visible Back action on screens that have one.
+- [x] Open sheets, modals, or dialogs prevent swipe-back navigation.

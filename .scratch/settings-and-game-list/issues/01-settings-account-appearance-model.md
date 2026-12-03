@@ -4,9 +4,9 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+Status: complete
 
-- [ ] The Settings screen has a Settings heading and all account controls.
-- [ ] The signed-in email appears immediately above Log out.
-- [ ] All three appearance choices work, persist, and update mobile screens; browser join pages remain device-based.
-- [ ] Model download status is accurate and removal deletes the local model; voice scoring can download it again later.
+- [x] The Settings screen has a Settings heading and all account controls.
+- [x] The signed-in email appears immediately above Log out.
+- [x] All three appearance choices work, persist, and update mobile screens; browser join pages remain device-based.
+- [x] Model download status is accurate and removal deletes the local model; voice scoring can download it again later.

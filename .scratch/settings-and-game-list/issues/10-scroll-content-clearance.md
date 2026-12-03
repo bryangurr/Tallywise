@@ -4,9 +4,9 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+Status: complete
 
-- [ ] The final item on Presets and Ongoing games pages is fully visible at the end of scrolling.
-- [ ] Other scrollable screens also reveal their final content above navigation and system insets.
-- [ ] Screens without persistent bottom navigation avoid unnecessary blank space.
-- [ ] Keyboard and full-screen sheet layouts retain usable scrolling and visible actions.
+- [x] The final item on Presets and Ongoing games pages is fully visible at the end of scrolling.
+- [x] Other scrollable screens also reveal their final content above navigation and system insets.
+- [x] Screens without persistent bottom navigation avoid unnecessary blank space.
+- [x] Keyboard and full-screen sheet layouts retain usable scrolling and visible actions.

@@ -1,7 +1,7 @@
 # Settings and game-list interactions
 
-Status: ready-for-agent
-Product scope: Accepted for planning; implementation intentionally deferred in this chat.
+Status: complete
+Product scope: Accepted
 
 ## Problem statement
 
@@ -82,3 +82,9 @@ After signing out and back into an account, the user reports that games show “
 - The voice-scoring failure has a reproduced cause and a regression check; representative dictated scores produce review rows without bypassing Host confirmation.
 - Long-press previews show all current standings and do not navigate; multi-select delete confirms the count and applies the selected scope.
 - In preset card view, each pencil action aligns at the upper right with its title.
+
+## Verification
+
+- Ran the TypeScript, automated test, browser build, and backend checks. Exported the iOS and Android bundles.
+- Used an isolated iPhone simulator to reproduce and verify the voice decoder fix, switch appearance, inspect the Saved players sheet and Game Settings tabs, exercise the game preview and Back gestures, and check game and preset scroll clearance and deletion confirmations.
+- Exercised reauthentication, shared deletion, and Clear Data with local tests and simulated accounts.

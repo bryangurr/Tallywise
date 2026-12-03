@@ -4,11 +4,15 @@
 
 **Blocked by:** 01: Settings, account, appearance, and speech model; 06: Edit and delete multiple presets; 07: Edit and delete multiple games.
 
-**Status:** ready-for-agent
+Status: complete
 
-- [ ] All four categories can be selected; Saved players is unavailable for Server-only because Saved players are device-local.
-- [ ] Local, Server, and Both apply correctly to selected categories; Rule presets clear local copies, cloud copies, or both as selected.
-- [ ] Server game deletion removes Host-owned shared games of the selected lifecycle for every participant.
-- [ ] Server clearing requires an internet connection and signed-in account and explains when unavailable.
-- [ ] A second confirmation names selected categories and location and warns deletion cannot be undone.
-- [ ] Sign-in session and downloaded speech model remain after clearing.
+- [x] All four categories can be selected; Saved players is unavailable for Server-only because Saved players are device-local.
+- [x] Local, Server, and Both apply correctly to selected categories; Rule presets clear local copies, cloud copies, or both as selected.
+- [x] Server game deletion removes Host-owned shared games of the selected lifecycle for every participant.
+- [x] Server clearing requires an internet connection and signed-in account and explains when unavailable.
+- [x] A second confirmation names selected categories and location and warns deletion cannot be undone.
+- [x] Sign-in session and downloaded speech model remain after clearing.
+
+## Comments
+
+Server-only clearing keeps private game copies and queued scores playable on this device. Explicit sharing can rebuild a game when its original setup and operation history can be replayed exactly. A cached copy with missing history stays device-only.
