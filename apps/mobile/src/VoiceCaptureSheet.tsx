@@ -26,8 +26,10 @@ export function VoiceCaptureSheet({
   const subscriptions = useRef<NativeSubscription[]>([]);
   const latestTranscript = useRef('');
   const cancelled = useRef(false);
+  const recognitionFinished = useRef(false);
   const finishTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [recording, setRecording] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('Voice recording stays on this device.');
@@ -81,9 +83,13 @@ export function VoiceCaptureSheet({
   }
 
   function finish() {
+    if (recognitionFinished.current) return;
+    recognitionFinished.current = true;
     if (finishTimer.current) clearTimeout(finishTimer.current);
     finishTimer.current = null;
     setRecording(false);
+    setStarting(false);
+    setStatus('Recording stopped.');
     clearSubscriptions();
     const transcript = latestTranscript.current.trim();
     if (transcript) onTranscript(transcript);
@@ -234,6 +240,7 @@ export function VoiceCaptureSheet({
         return;
       }
       latestTranscript.current = '';
+      recognitionFinished.current = false;
       setTranscript('');
       setError('');
       subscriptions.current = [
@@ -244,12 +251,31 @@ export function VoiceCaptureSheet({
           setTranscript(recognized);
         }),
         recognizer.addListener('error', (event) => {
+          if (latestTranscript.current.trim()) {
+            finish();
+            return;
+          }
+          recognitionFinished.current = true;
+          if (finishTimer.current) clearTimeout(finishTimer.current);
+          finishTimer.current = null;
           setRecording(false);
+          setStarting(false);
+          setStatus('Recording stopped.');
           clearSubscriptions();
           setError(event.message || 'Recording stopped. Try again or score manually.');
         }),
+        recognizer.addListener('start', () => {
+          setStatus('Speech recognition started. Starting microphone…');
+        }),
+        recognizer.addListener('audiostart', () => {
+          setStarting(false);
+          setRecording(true);
+          setStatus('Microphone active. Tap stop when you have finished speaking.');
+        }),
         recognizer.addListener('end', finish),
       ];
+      setStarting(true);
+      setStatus('Starting microphone…');
       recognizer.start({
         lang: 'en-US',
         maxAlternatives: 1,
@@ -262,11 +288,10 @@ export function VoiceCaptureSheet({
           : {}),
         contextualStrings: subjects.map((subject) => subject.name),
       });
-      setRecording(true);
-      setStatus('Listening. Tap stop when you have finished speaking.');
     } catch (error) {
       if (cancelled.current) return;
       clearSubscriptions();
+      setStarting(false);
       setError(
         error instanceof Error
           ? error.message
@@ -282,11 +307,15 @@ export function VoiceCaptureSheet({
       /* Use the transcript already received. */
     }
     setStatus('Finishing transcription…');
-    finishTimer.current = setTimeout(finish, 900);
+    // Give iOS time to emit the final recognition result and end event before
+    // falling back. This avoids racing the native no-speech error.
+    finishTimer.current = setTimeout(finish, 5000);
   }
 
   function cancelCapture() {
     cancelled.current = true;
+    recognitionFinished.current = true;
+    setStarting(false);
     if (finishTimer.current) clearTimeout(finishTimer.current);
     finishTimer.current = null;
     clearSubscriptions();
@@ -355,9 +384,16 @@ export function VoiceCaptureSheet({
           )}
           <ErrorText error={error || null} />
           <Button
-            title={recording ? 'Stop recording' : 'Start recording'}
+            title={
+              starting
+                ? 'Starting microphone…'
+                : recording
+                  ? 'Stop recording'
+                  : 'Start recording'
+            }
             onPress={() => (recording ? stopRecording() : void startRecording())}
             disabled={
+              starting ||
               loading ||
               modelDownload ||
               needsAndroidModel ||
