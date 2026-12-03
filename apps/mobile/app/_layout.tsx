@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
-import { Platform, useColorScheme } from 'react-native';
+import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NativeTabs } from 'expo-router/native-tabs';
-import { useRouter } from 'expo-router';
+import { DarkTheme, DefaultTheme, ThemeProvider, useRouter } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { themeFor } from '@tallywise/theme';
 import { AppStateProvider, useAppState } from '../src/AppState';
@@ -24,9 +24,9 @@ const tabs = [
   },
   {
     name: 'account',
-    label: 'Account',
-    ios: 'person.crop.circle',
-    android: 'account_circle',
+    label: 'Settings',
+    ios: 'gearshape',
+    android: 'settings',
   },
 ] as const satisfies ReadonlyArray<{
   name: string;
@@ -37,8 +37,9 @@ const tabs = [
 
 function TabLayout() {
   const router = useRouter();
-  const { gameId, setGameId, setInitialCode, setSetup, setup } = useAppState();
-  const palette = themeFor(useColorScheme() === 'dark' ? 'dark' : 'light');
+  const { gameId, mode, setGameId, setInitialCode, setSetup, setup } = useAppState();
+  const palette = themeFor(mode);
+  const navigationTheme = mode === 'dark' ? DarkTheme : DefaultTheme;
   const androidColors =
     Platform.OS === 'android'
       ? {
@@ -69,14 +70,21 @@ function TabLayout() {
   }, [router, setGameId, setInitialCode, setSetup]);
 
   return (
-    <NativeTabs hidden={Boolean(gameId || setup)} {...androidColors}>
-      {tabs.map((tab) => (
-        <NativeTabs.Trigger key={tab.name} name={tab.name} accessibilityLabel={tab.label}>
-          <NativeTabs.Trigger.Label>{tab.label}</NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Icon sf={tab.ios} md={tab.android} />
-        </NativeTabs.Trigger>
-      ))}
-    </NativeTabs>
+    <ThemeProvider
+      value={{
+        ...navigationTheme,
+        colors: { ...navigationTheme.colors, background: palette.screen },
+      }}
+    >
+      <NativeTabs hidden={Boolean(gameId || setup)} {...androidColors}>
+        {tabs.map((tab) => (
+          <NativeTabs.Trigger key={tab.name} name={tab.name} accessibilityLabel={tab.label}>
+            <NativeTabs.Trigger.Label>{tab.label}</NativeTabs.Trigger.Label>
+            <NativeTabs.Trigger.Icon sf={tab.ios} md={tab.android} />
+          </NativeTabs.Trigger>
+        ))}
+      </NativeTabs>
+    </ThemeProvider>
   );
 }
 
