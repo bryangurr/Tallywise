@@ -19,6 +19,7 @@ import { SetupScreen } from './SetupScreen';
 import { GameScreen } from './GameScreen';
 import { JoinScreen } from './JoinScreen';
 import { AccountScreen } from './AccountScreen';
+import { PlayersScreen } from './PlayersScreen';
 
 export default function App({
   tab,
@@ -137,6 +138,8 @@ export default function App({
               if (pendingShareGameId) setGameId(pendingShareGameId);
             }}
           />
+        ) : tab === 'players' ? (
+          <PlayersScreen runtime={runtime} />
         ) : (
           <Library
             runtime={runtime}

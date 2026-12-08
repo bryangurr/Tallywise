@@ -1,0 +1,123 @@
+<section id="tallywise-curved-bold-slash" aria-label="Tallywise straight and curved Bold slash app icons">
+  <style>
+    #tallywise-curved-bold-slash {
+      --icon-tile: #203b35;
+      --icon-mint: #d9f5eb;
+      --icon-yellow: #ffca3a;
+      --space: var(--font-size-base, 14px);
+      color: var(--foreground);
+    }
+
+    #tallywise-curved-bold-slash .icon-pair {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space);
+      max-width: 28rem;
+      margin-inline: auto;
+      text-align: center;
+    }
+
+    #tallywise-curved-bold-slash .app-icon {
+      display: block;
+      width: min(100%, 156px);
+      height: auto;
+      margin-inline: auto;
+      border-radius: 23%;
+      background: var(--icon-tile);
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--border, #808080) 55%, transparent);
+    }
+
+    #tallywise-curved-bold-slash h3 {
+      margin-block: 0 var(--space);
+      font-weight: 500;
+    }
+
+    #tallywise-curved-bold-slash figure {
+      min-width: 0;
+      margin: 0;
+    }
+
+    #tallywise-curved-bold-slash figcaption {
+      margin-block-start: calc(var(--space) * .75);
+    }
+
+    #tallywise-curved-bold-slash .small-preview {
+      margin-block-start: calc(var(--space) * 1.5);
+      padding-block-start: var(--space);
+      border-block-start: 1px solid var(--border);
+    }
+
+    #tallywise-curved-bold-slash .small-preview .app-icon {
+      width: min(100%, 60px);
+    }
+  </style>
+
+  <h3>Icon detail</h3>
+  <div class="icon-pair">
+    <figure>
+      <canvas class="app-icon" width="512" height="512" data-slash="straight" role="img" aria-label="Four straight mint strokes crossed by a straight yellow slash on deep teal"></canvas>
+      <figcaption>Bold slash</figcaption>
+    </figure>
+    <figure>
+      <canvas class="app-icon" width="512" height="512" data-slash="curved" role="img" aria-label="Four straight mint strokes crossed by a hand-drawn yellow slash that narrows toward the upper-right tip"></canvas>
+      <figcaption>Curved bold slash</figcaption>
+    </figure>
+  </div>
+
+  <div class="small-preview">
+    <h3>Home screen size</h3>
+    <div class="icon-pair">
+      <canvas class="app-icon" width="512" height="512" data-slash="straight" role="img" aria-label="Bold slash at home screen size"></canvas>
+      <canvas class="app-icon" width="512" height="512" data-slash="curved" role="img" aria-label="Curved bold slash at home screen size"></canvas>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const root = document.getElementById('tallywise-curved-bold-slash');
+      const styles = getComputedStyle(root);
+      const tile = styles.getPropertyValue('--icon-tile').trim();
+      const mint = styles.getPropertyValue('--icon-mint').trim();
+      const yellow = styles.getPropertyValue('--icon-yellow').trim();
+
+      for (const canvas of root.querySelectorAll('canvas[data-slash]')) {
+        const ctx = canvas.getContext('2d');
+        ctx.scale(canvas.width / 128, canvas.height / 128);
+        ctx.fillStyle = tile;
+        ctx.fillRect(0, 0, 128, 128);
+
+        ctx.lineCap = 'round';
+        ctx.lineWidth = 10.5;
+        ctx.strokeStyle = mint;
+        ctx.beginPath();
+        for (const x of [38, 55.33, 72.67, 90]) {
+          ctx.moveTo(x, 37);
+          ctx.lineTo(x, 91);
+        }
+        ctx.stroke();
+
+        ctx.beginPath();
+        if (canvas.dataset.slash === 'curved') {
+          ctx.moveTo(22.5, 78.6);
+          ctx.bezierCurveTo(32.4, 68.7, 43.3, 62.8, 52.8, 57.4);
+          ctx.bezierCurveTo(61.9, 52.1, 70.8, 49.4, 79.3, 46.8);
+          ctx.bezierCurveTo(87.2, 44.1, 95.5, 42.2, 100.6, 41.4);
+          ctx.bezierCurveTo(105.8, 40.3, 107.7, 46.4, 102.3, 48.4);
+          ctx.bezierCurveTo(97.7, 50.4, 90.2, 51, 82, 54.9);
+          ctx.bezierCurveTo(73.7, 58.8, 66.7, 61.7, 58.7, 66.3);
+          ctx.bezierCurveTo(47.2, 73.1, 39.2, 80.8, 31.8, 87.9);
+          ctx.bezierCurveTo(26, 93, 17.8, 84.5, 22.5, 78.6);
+          ctx.closePath();
+          ctx.fillStyle = yellow;
+          ctx.fill();
+        } else {
+          ctx.lineWidth = 12.5;
+          ctx.strokeStyle = yellow;
+          ctx.moveTo(27, 83);
+          ctx.lineTo(101, 45);
+          ctx.stroke();
+        }
+      }
+    })();
+  </script>
+</section>

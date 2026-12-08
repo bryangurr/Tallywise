@@ -15,7 +15,7 @@ import { message } from './ui';
 import { latestAppError, updateAppErrors } from './app-errors';
 import { createAccountRestore } from './account-restore';
 
-export type AppTab = 'home' | 'presets' | 'join' | 'account';
+export type AppTab = 'home' | 'presets' | 'players' | 'join' | 'account';
 
 type AppStateValue = {
   runtime: Runtime | null;

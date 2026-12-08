@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import QRCode from 'react-native-qrcode-svg';
 import { SymbolView } from 'expo-symbols';
+import Constants from 'expo-constants';
 import {
   calculatedResult,
   canAddScoreFor,
@@ -51,6 +52,10 @@ import {
 } from './ui';
 import { Controls } from './Controls';
 import { scoreCardBackground, scoreCardTints } from './score-card-colors';
+import { VoiceReviewSheet } from './VoiceReviewSheet';
+import { VoiceCaptureSheet } from './VoiceCaptureSheet';
+import { interpretVoiceTranscript, type VoiceDraftRow } from './voice-score-entry';
+import { interpretWithLocalModel } from './voice-model';
 
 function gameInvitationUrl(code: string) {
   const origin = process.env.EXPO_PUBLIC_JOIN_URL;
@@ -85,6 +90,13 @@ export function GameScreen({
   const [scoreDetail, setScoreDetail] = useState<Score | null>(null);
   const [finishOpen, setFinishOpen] = useState(false);
   const [joinBanner, setJoinBanner] = useState<string | null>(null);
+  const [voiceEntry, setVoiceEntry] = useState<{
+    sample: boolean;
+    transcript: string;
+    rows: VoiceDraftRow[];
+    processing?: boolean;
+    interpretationError?: string;
+  } | null>(null);
   const seenEventIds = useRef<Set<string> | null>(null);
   const [refreshLatest] = useState(() => createLatestRefresh());
   const [error, setError] = useState<string | null>(null);
@@ -215,6 +227,26 @@ export function GameScreen({
   const round = currentRound(game);
   const rows = leaderboard(game);
   const confirmed = game.confirmations.at(-1);
+  const voiceSubjects = subjects(game).map(({ id, name }) => ({ id, name }));
+  const sampleVoiceAvailable = __DEV__ && Constants.appOwnership === 'expo';
+  function openVoiceEntry() {
+    if (sampleVoiceAvailable) {
+      const sampleSubjects = voiceSubjects.slice(0, 4);
+      const clauses = sampleSubjects.map(
+        (subject, index) =>
+          `${subject.name} ${index === 1 || index === 3 ? 'lost' : 'got'} ${index === 1 || index === 3 ? 7 : index === 2 ? 4 : 5}${index === 1 || index === 3 ? '' : ' points'}`,
+      );
+      if (clauses.length === 1) clauses.push(`${sampleSubjects[0]!.name} lost 7`);
+      const transcript = clauses.join(', ');
+      setVoiceEntry({
+        sample: true,
+        transcript,
+        rows: interpretVoiceTranscript(transcript, voiceSubjects),
+      });
+      return;
+    }
+    setVoiceEntry({ sample: false, transcript: '', rows: [] });
+  }
   async function run(task: () => Promise<unknown>) {
     setError(null);
     try {
@@ -418,6 +450,7 @@ export function GameScreen({
                 {host && (
                   <Controls
                     game={game}
+                    sessions={runtime.sessions}
                     actorId={runtime.sessions.actor.identityId}
                     deviceId={runtime.sessions.actor.deviceId}
                     dispatch={(command) => run(() => dispatch(command))}
@@ -836,11 +869,31 @@ export function GameScreen({
               (mayScore(scoreDetail.subjectId) &&
                 scoreDetail.actorId === runtime.sessions.actor.identityId))
           }
+          canDelete={host && game.lifecycle === 'active' && scoreDetail.status === 'confirmed'}
           onClose={() => setScoreDetail(null)}
           onEdit={() => {
             setEditing({ subjectId: scoreDetail.subjectId, score: scoreDetail });
             setScoreDetail(null);
           }}
+          onDelete={() =>
+            Alert.alert(
+              'Delete score?',
+              'This Score change and its corrections will be permanently deleted and cannot be restored.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Delete score',
+                  style: 'destructive',
+                  onPress: () => {
+                    void run(async () => {
+                      await dispatch({ type: 'delete_score', scoreId: scoreDetail.id });
+                      setScoreDetail(null);
+                    });
+                  },
+                },
+              ],
+            )
+          }
         />
       )}
       {finishOpen && (
@@ -882,6 +935,113 @@ export function GameScreen({
             setEditing(null);
           }}
         />
+      )}
+      {host && game.lifecycle === 'active' && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            sampleVoiceAvailable ? 'Preview sample voice score entry' : 'Start voice score entry'
+          }
+          onPress={openVoiceEntry}
+          style={({ pressed }) => ({
+            position: 'absolute',
+            right: 22,
+            bottom: 22,
+            width: 58,
+            height: 58,
+            borderRadius: 29,
+            backgroundColor: colors.primary,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: pressed ? 0.75 : 1,
+            elevation: 5,
+          })}
+        >
+          <SymbolView
+            name={{ ios: 'mic.fill', android: 'mic' }}
+            size={24}
+            tintColor={colors.primaryText}
+          />
+        </Pressable>
+      )}
+      {voiceEntry && (
+        <Modal
+          visible
+          animationType="slide"
+          presentationStyle="pageSheet"
+          onRequestClose={() => setVoiceEntry(null)}
+        >
+          {voiceEntry.sample || voiceEntry.transcript ? (
+            <VoiceReviewSheet
+              key={`${game.id}:${voiceEntry.sample ? 'sample' : 'dictation'}:${voiceEntry.transcript}`}
+              sample={voiceEntry.sample}
+              processing={voiceEntry.processing}
+              interpretationError={voiceEntry.interpretationError}
+              transcript={voiceEntry.transcript}
+              initialRows={voiceEntry.rows}
+              subjects={voiceSubjects}
+              roundActive={Boolean(round)}
+              onClose={() => setVoiceEntry(null)}
+              onNicknameConfirmed={
+                voiceEntry.sample
+                  ? undefined
+                  : (nickname, subjectId) =>
+                      runtime.sessions.rememberVoiceNickname(gameId, nickname, subjectId)
+              }
+              onRecord={
+                voiceEntry.sample
+                  ? undefined
+                  : async (row) => {
+                      if (!row.subjectId || row.value === null)
+                        throw new Error('Choose a valid subject and score.');
+                      await dispatch({
+                        type: 'score',
+                        subjectId: row.subjectId,
+                        trackerId: game.settings.primaryTrackerId,
+                        value: row.value,
+                        ...(round ? { round: round.number } : {}),
+                      });
+                    }
+              }
+            />
+          ) : (
+            <VoiceCaptureSheet
+              subjects={voiceSubjects}
+              onClose={() => setVoiceEntry(null)}
+              onTranscript={(transcript) => {
+                setVoiceEntry({ sample: false, transcript, rows: [], processing: true });
+                void (async () => {
+                  let nicknames: Record<string, string> = {};
+                  try {
+                    nicknames = await runtime.sessions.voiceNicknames(gameId);
+                    const rows = await interpretWithLocalModel(
+                      transcript,
+                      voiceSubjects,
+                      nicknames,
+                    );
+                    setVoiceEntry((current) =>
+                      current?.transcript === transcript
+                        ? { sample: false, transcript, rows, processing: false }
+                        : current,
+                    );
+                  } catch (error) {
+                    setVoiceEntry((current) =>
+                      current?.transcript === transcript
+                        ? {
+                            sample: false,
+                            transcript,
+                            rows: interpretVoiceTranscript(transcript, voiceSubjects, nicknames),
+                            processing: false,
+                            interpretationError: message(error),
+                          }
+                        : current,
+                    );
+                  }
+                })();
+              }}
+            />
+          )}
+        </Modal>
       )}
     </>
   );
@@ -1156,14 +1316,18 @@ function ScoreDetailSheet({
   game,
   score,
   canEdit,
+  canDelete,
   onClose,
   onEdit,
+  onDelete,
 }: {
   game: Game;
   score: Score;
   canEdit: boolean;
+  canDelete: boolean;
   onClose: () => void;
   onEdit: () => void;
+  onDelete: () => void;
 }) {
   const original = game.scores.find((item) => item.id === score.replacesId);
   return (
@@ -1192,6 +1356,7 @@ function ScoreDetailSheet({
               {new Date(score.at).toLocaleString()}
             </Text>
             {canEdit && <Button title="Correct score" secondary onPress={onEdit} />}
+            {canDelete && <Button title="Delete score" danger onPress={onDelete} />}
           </ScrollView>
         </SafeAreaView>
       </View>
@@ -1224,14 +1389,17 @@ function HistoryGrid({
     const subject = list.find((item) => item.id === subjectId)!;
     const total = history.totals[subjectId] ?? tracker?.startingValue ?? 0;
     const values = history.groups.flatMap((group) =>
-      (group.columns[subjectId] ?? []).flatMap((entry) => [entry.change, entry.total]),
+      (group.columns[subjectId] ?? []).flatMap((entry) => [
+        `${entry.change >= 0 ? '+' : ''}${entry.change}`,
+        `=${entry.total}`,
+      ]),
     );
     const widest = Math.max(
       subject.name.length,
-      String(total).length,
-      ...values.map((value) => String(value).length),
+      `=${total}`.length,
+      ...values.map((value) => value.length),
     );
-    return Math.max(56, widest * 9 + 20);
+    return Math.max(64, widest * 10 + 28);
   };
   const cellStyle = (subjectId: string) => ({
     width: columnWidth(subjectId),
@@ -1267,7 +1435,16 @@ function HistoryGrid({
       </View>
     ));
   return (
-    <Card style={{ paddingHorizontal: 12 }}>
+    <View
+      style={{
+        marginHorizontal: -22,
+        paddingVertical: 12,
+        borderTopWidth: 1,
+        borderBottomWidth: 1,
+        borderColor: colors.line,
+        backgroundColor: colors.white,
+      }}
+    >
       <ScrollView
         ref={headerScroll}
         horizontal
@@ -1278,7 +1455,6 @@ function HistoryGrid({
           {list.map((subject) => (
             <Text
               key={subject.id}
-              numberOfLines={1}
               style={[
                 styles.label,
                 cellStyle(subject.id),
@@ -1394,7 +1570,7 @@ function HistoryGrid({
             />
           ) : null;
         })}
-    </Card>
+    </View>
   );
 }
 

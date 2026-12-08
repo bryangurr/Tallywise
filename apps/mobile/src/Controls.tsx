@@ -9,6 +9,7 @@ import {
   type Player,
   type Settings,
 } from '@tallywise/domain';
+import type { GameSessions } from '@tallywise/client';
 import {
   Button,
   Card,
@@ -31,12 +32,14 @@ export function Controls({
   actorId,
   deviceId,
   dispatch,
+  sessions,
   section = 'all',
 }: {
   game: Game;
   actorId: string;
   deviceId: string;
   dispatch: Dispatch;
+  sessions: GameSessions;
   section?: 'all' | 'people' | 'table_rules' | 'adjustments';
 }) {
   const [primary, setPrimary] = useState(game.settings.primaryTrackerId);
@@ -45,6 +48,7 @@ export function Controls({
   const [threshold, setThreshold] = useState(String(game.settings.threshold));
   const [count, setCount] = useState(String(game.settings.plannedRounds));
   const [newPlayer, setNewPlayer] = useState('');
+  const [saveNewPlayer, setSaveNewPlayer] = useState(true);
   const [newTeam, setNewTeam] = useState('');
   const [restoreLife, setRestoreLife] = useState(String(game.settings.threshold + 1));
   const [validation, setValidation] = useState<string | null>(null);
@@ -226,13 +230,48 @@ export function Controls({
                 />
               ))}
               <Field label="New player name" value={newPlayer} onChangeText={setNewPlayer} />
+              <Toggle
+                label="Save player to device"
+                value={saveNewPlayer}
+                onChange={setSaveNewPlayer}
+              />
               <Button
                 title="Add player"
                 secondary
                 disabled={!newPlayer.trim()}
-                onPress={async () => {
-                  await dispatch({ type: 'add_player', name: newPlayer });
-                  setNewPlayer('');
+                onPress={() => {
+                  const cleaned = newPlayer.trim();
+                  const add = (name: string) => {
+                    void dispatch({ type: 'add_player', name }).then(() => {
+                      setNewPlayer('');
+                      setSaveNewPlayer(true);
+                    });
+                  };
+                  void (async () => {
+                    const duplicate = saveNewPlayer
+                      ? (await sessions.savedPlayers()).find(
+                          (player) =>
+                            player.name.toLocaleLowerCase() === cleaned.toLocaleLowerCase(),
+                        )
+                      : undefined;
+                    if (duplicate) {
+                      Alert.alert(
+                        'Saved player already exists',
+                        `“${duplicate.name}” is already saved on this device.`,
+                        [
+                          {
+                            text: 'Add existing player to this game',
+                            onPress: () => add(duplicate.name),
+                          },
+                          { text: 'Create for this game only', onPress: () => add(cleaned) },
+                          { text: 'Cancel', style: 'cancel' },
+                        ],
+                      );
+                      return;
+                    }
+                    if (saveNewPlayer) await sessions.savePlayer(cleaned);
+                    add(cleaned);
+                  })().catch((error) => Alert.alert('Could not add player', message(error)));
                 }}
               />
             </Card>

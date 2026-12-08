@@ -106,6 +106,44 @@ it('resumes scores and a durable outbox after restart without replaying an opera
   expect((await sessions.resume(game.id)).queue).toHaveLength(1);
 });
 
+it('persists Host score deletion in a local game and durable outbox', async () => {
+  const store = new SqliteStore(database());
+  await store.initialize();
+  const actor = { identityId: 'host', deviceId: 'phone', epoch: 1 };
+  let sessions = new GameSessions(store, actor);
+  const game = await sessions.create({ players: ['Ada'] });
+  const scoreId = 'local-score';
+  await sessions.dispatch(
+    game.id,
+    {
+      type: 'score',
+      subjectId: game.players[0]!.id,
+      trackerId: game.settings.primaryTrackerId,
+      value: 9,
+    },
+    { id: scoreId, offline: true },
+  );
+  await sessions.dispatch(
+    game.id,
+    { type: 'delete_score', scoreId },
+    { id: 'local-score-deletion', offline: true },
+  );
+
+  sessions = new GameSessions(store, actor);
+  const resumed = await sessions.resume(game.id);
+  expect(leaderboard(resumed.game)[0]?.total).toBe(0);
+  expect(resumed.queue.map((operation) => operation.command.type)).toEqual([
+    'score',
+    'delete_score',
+  ]);
+  await sessions.dispatch(
+    game.id,
+    { type: 'delete_score', scoreId },
+    { id: 'local-score-deletion', offline: true },
+  );
+  expect((await sessions.resume(game.id)).game.scores).toEqual([]);
+});
+
 it('persists an offline score-card color change and syncs it after restart', async () => {
   const store = new SqliteStore(database());
   await store.initialize();

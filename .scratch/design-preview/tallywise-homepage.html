@@ -1,0 +1,174 @@
+<div id="tallywise-home" aria-label="Tallywise homepage design preview">
+  <style>
+    #tallywise-home {
+      color-scheme: light dark;
+      --tw-screen: light-dark(#F6FFF7, #15221D);
+      --tw-card: light-dark(#FFFFFF, #21312A);
+      --tw-ink: light-dark(#203B35, #F1FFF6);
+      --tw-muted: light-dark(#59736B, #B4C8BC);
+      --tw-line: light-dark(#D8E9DC, #40574A);
+      --tw-soft: light-dark(#D9F5EB, #294236);
+      --tw-teal: light-dark(#16806B, #47D7AD);
+      --tw-accent: light-dark(#13A885, #47D7AD);
+      --tw-sun: light-dark(#FFCA3A, #FFCF4A);
+      --tw-shadow: 0 24px 70px light-dark(#203B3518, #00000055);
+      color: var(--tw-ink);
+      background: var(--tw-screen);
+      border-radius: 28px;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.45;
+    }
+    #tallywise-home * { box-sizing: border-box; }
+    #tallywise-home button { font: inherit; cursor: pointer; }
+    #tallywise-home .site-nav { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:20px clamp(20px,5vw,56px); }
+    #tallywise-home .brand { display:flex; align-items:center; gap:10px; font-size:16px; font-weight:750; letter-spacing:-.04em; }
+    #tallywise-home .brand-mark { width:30px; height:30px; display:grid; place-items:center; color:#fff; background:var(--tw-teal); border-radius:10px; font-size:17px; font-weight:700; }
+    #tallywise-home .nav-links { display:flex; align-items:center; gap:24px; color:var(--tw-muted); font-size:12px; }
+    #tallywise-home .nav-links a { color:inherit; text-decoration:none; }
+    #tallywise-home .nav-cta { border:0; border-radius:999px; color:white; background:var(--tw-teal); padding:10px 16px; font-size:12px; font-weight:650; }
+    #tallywise-home .hero { position:relative; isolation:isolate; text-align:center; padding:56px 20px 28px; overflow:hidden; }
+    #tallywise-home .hero::before, #tallywise-home .hero::after { content:""; position:absolute; z-index:-1; border-radius:50%; filter:blur(1px); opacity:.64; }
+    #tallywise-home .hero::before { width:300px;height:300px;left:-120px;top:32px;background:radial-gradient(circle,#D9F5EB 0,transparent 68%); }
+    #tallywise-home .hero::after { width:340px;height:340px;right:-150px;top:-5px;background:radial-gradient(circle,#F5EBC7 0,transparent 68%); }
+    #tallywise-home .eyebrow { display:inline-flex; align-items:center; gap:7px; color:var(--tw-teal); font-size:11px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; }
+    #tallywise-home .live-dot { width:7px;height:7px;border-radius:50%;background:var(--tw-accent); box-shadow:0 0 0 4px #13A88520; }
+    #tallywise-home h1 { max-width:680px; margin:15px auto 12px; font-size:clamp(42px,8vw,76px); line-height:.99; letter-spacing:-.075em; font-weight:720; }
+    #tallywise-home h1 em { color:var(--tw-teal); font-style:normal; }
+    #tallywise-home .hero-copy { max-width:420px; margin:0 auto; color:var(--tw-muted); font-size:15px; }
+    #tallywise-home .hero-actions { display:flex;justify-content:center;align-items:center;gap:12px;margin:22px auto 0; }
+    #tallywise-home .primary-action { border:0; border-radius:999px; color:#fff; background:var(--tw-teal); padding:13px 19px; font-size:13px; font-weight:650; box-shadow:0 8px 20px #16806B35; transition:transform .2s,box-shadow .2s; }
+    #tallywise-home .primary-action:hover { transform:translateY(-2px); box-shadow:0 12px 24px #16806B42; }
+    #tallywise-home .text-action { color:var(--tw-muted); text-decoration:none; font-size:12px; padding:10px 4px; }
+    #tallywise-home .demo-wrap { width:min(100% - 36px,680px); margin:34px auto 0; perspective:1000px; }
+    #tallywise-home .demo-shell { position:relative; padding:13px; border:1px solid var(--tw-line); border-radius:25px; background:linear-gradient(145deg,light-dark(#fff,#21312A),light-dark(#F2FAF3,#1C2B24)); box-shadow:var(--tw-shadow); transform:rotateX(2deg); transition:transform .45s cubic-bezier(.2,.8,.2,1); }
+    #tallywise-home .demo-shell:hover { transform:rotateX(0) translateY(-3px); }
+    #tallywise-home .game-ui { border-radius:17px; background:var(--tw-card); overflow:hidden; text-align:left; }
+    #tallywise-home .game-top { display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid light-dark(#EAF2EA,#40574A); }
+    #tallywise-home .game-title { font-size:12px;font-weight:700;letter-spacing:-.02em; }
+    #tallywise-home .game-meta { margin-top:2px;color:var(--tw-muted);font-size:10px; }
+    #tallywise-home .round-pill { color:light-dark(#176B4D,#7BE0AF);background:light-dark(#D9F5EB,#203C31);padding:6px 9px;border-radius:999px;font-size:9px;font-weight:700;white-space:nowrap; }
+    #tallywise-home .score-head { display:grid;grid-template-columns:minmax(92px,1.4fr) repeat(3,minmax(54px,1fr));gap:8px;padding:10px 16px;color:#789087;font-size:9px;text-transform:uppercase;letter-spacing:.08em; }
+    #tallywise-home .score-row { display:grid;grid-template-columns:minmax(92px,1.4fr) repeat(3,minmax(54px,1fr));gap:8px;align-items:center;padding:12px 16px;border-top:1px solid light-dark(#EFF5EF,#40574A);transition:background .35s,transform .35s; }
+    #tallywise-home .score-row.leader { background:light-dark(#F6FCF8,#294236); }
+    #tallywise-home .player { display:flex;align-items:center;gap:9px;min-width:0; }
+    #tallywise-home .avatar { width:29px;height:29px;display:grid;place-items:center;flex:0 0 auto;border-radius:10px;background:light-dark(#DCEBDD,#2E4938);color:light-dark(#34584A,#D3EADB);font-size:11px;font-weight:700; }
+    #tallywise-home .avatar.gold { background:light-dark(#F5EBC7,#51482B);color:light-dark(#705C16,#FFCF4A); }
+    #tallywise-home .avatar.lav { background:light-dark(#EAE2F2,#463A55);color:light-dark(#645177,#E0D3ED); }
+    #tallywise-home .avatar.sky { background:light-dark(#DDEBF4,#2D4650);color:light-dark(#3E6174,#C4E1ED); }
+    #tallywise-home .player-name { overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:650; }
+    #tallywise-home .you { display:block;color:light-dark(#84968D,#B4C8BC);font-size:9px;font-weight:450; }
+    #tallywise-home .score { font-size:15px;font-weight:650;letter-spacing:-.04em;font-variant-numeric:tabular-nums; }
+    #tallywise-home .score.first { color:var(--tw-teal); }
+    #tallywise-home .score-controls { display:flex;align-items:center;gap:4px;justify-content:flex-end; }
+    #tallywise-home .score-controls button { width:24px;height:24px;padding:0;border:1px solid var(--tw-line);border-radius:8px;background:var(--tw-card);color:var(--tw-muted);font-size:14px;line-height:1; }
+    #tallywise-home .score-controls button:hover { border-color:var(--tw-teal);color:var(--tw-teal);background:#F6FCF8; }
+    #tallywise-home .score-controls button:focus-visible,#tallywise-home .primary-action:focus-visible,#tallywise-home .nav-cta:focus-visible { outline:3px solid #13A88566;outline-offset:2px; }
+    #tallywise-home .game-foot { display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 16px;background:light-dark(#FAFCFA,#1B2A23);border-top:1px solid light-dark(#EAF2EA,#40574A);color:var(--tw-muted);font-size:10px; }
+    #tallywise-home .sync { display:flex;align-items:center;gap:6px; }
+    #tallywise-home .sync-mark { width:7px;height:7px;border-radius:50%;background:#13A885; }
+    #tallywise-home .join-chip { display:inline-flex;align-items:center;gap:5px;color:var(--tw-teal);font-size:10px;font-weight:650; }
+    #tallywise-home .float-tag { position:absolute; padding:9px 12px; border:1px solid var(--tw-line); border-radius:13px; background:var(--tw-card); box-shadow:0 8px 24px light-dark(#203B3512,#00000040); color:var(--tw-ink); font-size:10px; font-weight:600; animation:tw-drift 5s ease-in-out infinite; }
+    #tallywise-home .float-tag.left { left:-25px;top:28%; }
+    #tallywise-home .float-tag.right { right:-23px;bottom:23%;animation-delay:-2.3s; }
+    @keyframes tw-drift { 0%,100%{transform:translateY(0) rotate(-2deg)} 50%{transform:translateY(-9px) rotate(1deg)} }
+    #tallywise-home .proof { margin:25px auto 0;color:var(--tw-muted);font-size:10px; }
+    #tallywise-home .proof strong { color:var(--tw-ink);font-weight:650; }
+    #tallywise-home .feature-band { padding:58px clamp(20px,6vw,66px) 64px; text-align:center; }
+    #tallywise-home .feature-band h2 { margin:0 auto 8px;max-width:490px;font-size:clamp(26px,4vw,38px);line-height:1.05;letter-spacing:-.06em;font-weight:700; }
+    #tallywise-home .feature-intro { margin:0 auto;color:var(--tw-muted);font-size:13px; }
+    #tallywise-home .feature-grid { display:grid;grid-template-columns:repeat(3,1fr);gap:26px;text-align:left;margin-top:34px; }
+    #tallywise-home .feature { padding-top:15px;border-top:1px solid var(--tw-line); }
+    #tallywise-home .feature-icon { width:29px;height:29px;display:grid;place-items:center;margin-bottom:11px;border-radius:10px;background:var(--tw-soft);color:var(--tw-teal);font-size:14px;font-weight:700; }
+    #tallywise-home .feature h3 { margin:0 0 5px;font-size:12px;letter-spacing:-.02em; }
+    #tallywise-home .feature p { margin:0;color:var(--tw-muted);font-size:11px;line-height:1.55; }
+    #tallywise-home .closing { display:flex;align-items:center;justify-content:space-between;gap:20px;padding:24px clamp(20px,6vw,66px);background:#203B35;color:#F1FFF6; }
+    #tallywise-home .closing-copy { font-size:12px;line-height:1.4; }
+    #tallywise-home .closing-copy strong { display:block;font-size:15px;letter-spacing:-.03em; }
+    #tallywise-home .closing .primary-action { background:#47D7AD;color:#143329;box-shadow:none;white-space:nowrap; }
+    @media(max-width:560px) {
+      #tallywise-home .nav-links { gap:11px; }
+      #tallywise-home .nav-links a:not(:last-child) { display:none; }
+      #tallywise-home .hero { padding-top:42px; }
+      #tallywise-home .hero-copy { font-size:14px; }
+      #tallywise-home .demo-wrap { width:calc(100% - 28px);margin-top:28px; }
+      #tallywise-home .demo-shell { padding:7px;border-radius:20px; }
+      #tallywise-home .score-head,#tallywise-home .score-row { grid-template-columns:minmax(82px,1.3fr) repeat(3,minmax(42px,1fr));gap:4px;padding-left:10px;padding-right:10px; }
+      #tallywise-home .score { font-size:13px; }
+      #tallywise-home .avatar { width:25px;height:25px;border-radius:8px; }
+      #tallywise-home .player { gap:6px; }
+      #tallywise-home .score-controls button { width:21px;height:22px; }
+      #tallywise-home .float-tag { display:none; }
+      #tallywise-home .feature-grid { grid-template-columns:1fr;gap:18px;margin-top:24px; }
+      #tallywise-home .feature { display:grid;grid-template-columns:30px 1fr;column-gap:10px; }
+      #tallywise-home .feature-icon { grid-row:span 2;margin:0; }
+      #tallywise-home .closing { align-items:flex-start;flex-direction:column; }
+    }
+    @media(prefers-reduced-motion:reduce) { #tallywise-home *,#tallywise-home *::before,#tallywise-home *::after { animation-duration:.01ms!important;transition-duration:.01ms!important; } }
+  </style>
+  <nav class="site-nav" aria-label="Tallywise">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">t</span> tallywise</div>
+    <div class="nav-links"><a href="#how-it-works">How it works</a><a href="#play-anywhere">Play anywhere</a><button class="nav-cta" type="button" data-scroll-demo>See it in action</button></div>
+  </nav>
+  <main>
+    <section class="hero" aria-labelledby="tw-title">
+      <div class="eyebrow"><span class="live-dot"></span> The scorekeeper for game night</div>
+      <h1 id="tw-title">Stay in the game.<br><em>Not in the math.</em></h1>
+      <p class="hero-copy">Beautifully simple scorekeeping for the games you already love. Set up in seconds, then let the good part happen.</p>
+      <div class="hero-actions"><button class="primary-action" type="button" data-scroll-demo>Start a game <span aria-hidden="true">↗</span></button><a class="text-action" href="#how-it-works">Take a quick look ↓</a></div>
+      <div class="demo-wrap" id="play-anywhere">
+        <span class="float-tag left">✦ &nbsp;No account needed</span>
+        <span class="float-tag right">↗ &nbsp;Your whole table, together</span>
+        <div class="demo-shell">
+          <section class="game-ui" aria-label="Interactive scorekeeping example">
+            <header class="game-top"><div><div class="game-title">Friday night · Catan</div><div class="game-meta">4 players&nbsp; · &nbsp;High score wins</div></div><span class="round-pill" id="tw-round">ROUND 6</span></header>
+            <div class="score-head"><span>Player</span><span>Total</span><span>This round</span><span aria-label="Adjust this round">Update</span></div>
+            <div id="tw-players" aria-live="polite"></div>
+            <footer class="game-foot"><span class="sync"><span class="sync-mark"></span> Everyone's up to date</span><span class="join-chip">▦ &nbsp; Invite players</span></footer>
+          </section>
+        </div>
+      </div>
+      <p class="proof"><strong>Quick to start.</strong> Easy to share. Ready when your group is.</p>
+    </section>
+    <section class="feature-band" id="how-it-works" aria-labelledby="tw-features-title">
+      <h2 id="tw-features-title">All the flow. None of the fuss.</h2>
+      <p class="feature-intro">The little things that keep game night moving.</p>
+      <div class="feature-grid">
+        <article class="feature"><span class="feature-icon" aria-hidden="true">↗</span><h3>Start playing, right away</h3><p>Make a game on the spot. No account, setup ritual, or rulebook required.</p></article>
+        <article class="feature"><span class="feature-icon" aria-hidden="true">◎</span><h3>Bring everyone to the table</h3><p>Share a code or QR. Friends join from the app or a browser, with no account needed.</p></article>
+        <article class="feature"><span class="feature-icon" aria-hidden="true">⌁</span><h3>Keep the whole story</h3><p>Rounds, teams, score history, and corrections stay clear from first turn to final result.</p></article>
+      </div>
+    </section>
+    <section class="closing"><div class="closing-copy"><strong>Make room for one more round.</strong> Your next game night is ready.</div><button class="primary-action" type="button" data-scroll-demo>Try Tallywise&nbsp; ↗</button></section>
+  </main>
+  <script>
+    (() => {
+      const root = document.getElementById('tallywise-home');
+      const players = [
+        { name: 'Maya', initials: 'M', color: 'gold', total: 42, round: 8 },
+        { name: 'You', initials: 'Y', color: '', total: 38, round: 5 },
+        { name: 'Leo', initials: 'L', color: 'lav', total: 35, round: 4 },
+        { name: 'Sam', initials: 'S', color: 'sky', total: 29, round: 3 }
+      ];
+      const host = root.querySelector('#tw-players');
+      const render = () => {
+        const sorted = [...players].sort((a,b) => b.total - a.total);
+        host.innerHTML = sorted.map((p,index) => {
+          const original = players.indexOf(p);
+          return `<div class="score-row ${index === 0 ? 'leader' : ''}"><div class="player"><span class="avatar ${p.color}" aria-hidden="true">${p.initials}</span><span class="player-name">${p.name}${p.name === 'You' ? '<span class="you">Playing now</span>' : ''}</span></div><span class="score ${index === 0 ? 'first' : ''}">${p.total}</span><span class="score">+${p.round}</span><div class="score-controls"><button type="button" aria-label="Subtract one point for ${p.name}" data-player="${original}" data-delta="-1">−</button><button type="button" aria-label="Add one point for ${p.name}" data-player="${original}" data-delta="1">+</button></div></div>`;
+        }).join('');
+      };
+      host.addEventListener('click', event => {
+        const button = event.target.closest('button[data-player]');
+        if (!button) return;
+        const player = players[Number(button.dataset.player)];
+        const delta = Number(button.dataset.delta);
+        player.total += delta;
+        player.round += delta;
+        render();
+      });
+      root.querySelectorAll('[data-scroll-demo]').forEach(button => button.addEventListener('click', () => root.querySelector('#play-anywhere').scrollIntoView({ behavior: 'smooth', block: 'center' })));
+      render();
+    })();
+  </script>
+</div>

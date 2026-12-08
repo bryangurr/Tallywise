@@ -17,6 +17,7 @@ import {
   SheetHandle,
   SheetHeader,
   styles,
+  Toggle,
 } from './ui';
 
 type Step = 'name' | 'rules' | 'players';
@@ -110,6 +111,7 @@ export function SetupScreen({
   const [pickerTeam, setPickerTeam] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [newPlayer, setNewPlayer] = useState('');
+  const [saveNewPlayer, setSaveNewPlayer] = useState(true);
   const [renameId, setRenameId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [renameNameStart, setRenameNameStart] = useState('');
@@ -250,6 +252,49 @@ export function SetupScreen({
   const selectSavedPlayers = () => {
     selected.forEach((player) => addPlayerToGame(player));
     setModal(null);
+  };
+  const createPlayer = async () => {
+    const cleaned = newPlayer.trim();
+    if (!cleaned) throw new Error('Give this player a name.');
+    const duplicate = saveNewPlayer
+      ? savedPlayers.find(
+          (player) => player.name.toLocaleLowerCase() === cleaned.toLocaleLowerCase(),
+        )
+      : undefined;
+    if (duplicate) {
+      Alert.alert(
+        'Saved player already exists',
+        `“${duplicate.name}” is already saved on this device.`,
+        [
+          {
+            text: 'Add existing player to this game',
+            onPress: () => {
+              addPlayerToGame(duplicate.name);
+              setNewPlayer('');
+              setSaveNewPlayer(true);
+              setError(null);
+            },
+          },
+          {
+            text: 'Create for this game only',
+            onPress: () => {
+              addPlayerToGame(cleaned);
+              setNewPlayer('');
+              setSaveNewPlayer(true);
+              setError(null);
+            },
+          },
+          { text: 'Cancel', style: 'cancel' },
+        ],
+      );
+      return;
+    }
+    if (saveNewPlayer) await runtime.sessions.savePlayer(cleaned);
+    addPlayerToGame(cleaned);
+    setNewPlayer('');
+    setSaveNewPlayer(true);
+    setError(null);
+    await refreshLists();
   };
   const closeRename = () => {
     if (renameValue.trim() === renameNameStart.trim()) {
@@ -517,6 +562,9 @@ export function SetupScreen({
                     setPickerTeam(null);
                     setSelected([]);
                     setPlayerSearch('');
+                    setNewPlayer('');
+                    setSaveNewPlayer(true);
+                    setError(null);
                     setModal('players');
                   }}
                 />
@@ -573,6 +621,10 @@ export function SetupScreen({
                         onPress={() => {
                           setPickerTeam(team);
                           setSelected([]);
+                          setPlayerSearch('');
+                          setNewPlayer('');
+                          setSaveNewPlayer(true);
+                          setError(null);
                           setModal('players');
                         }}
                       />
@@ -623,6 +675,9 @@ export function SetupScreen({
                     setPickerTeam(null);
                     setSelected([]);
                     setPlayerSearch('');
+                    setNewPlayer('');
+                    setSaveNewPlayer(true);
+                    setError(null);
                     setModal('players');
                   }}
                 />
@@ -809,21 +864,13 @@ export function SetupScreen({
             />
             <Card>
               <Field label="New player name" value={newPlayer} onChangeText={setNewPlayer} />
+              <Toggle
+                label="Save player to device"
+                value={saveNewPlayer}
+                onChange={setSaveNewPlayer}
+              />
               <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
-                <Button
-                  title="Create player"
-                  onPress={() =>
-                    perform(async () => {
-                      const cleaned = newPlayer.trim();
-                      if (!cleaned) throw new Error('Give this player a name.');
-                      await runtime.sessions.savePlayer(cleaned);
-                      addPlayerToGame(cleaned);
-                      setNewPlayer('');
-                      await refreshLists();
-                      setModal(null);
-                    })
-                  }
-                />
+                <Button title="Create player" onPress={() => perform(createPlayer)} />
               </View>
               <ErrorText error={error} />
             </Card>

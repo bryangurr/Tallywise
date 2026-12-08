@@ -171,6 +171,42 @@ export function applyOperation(input: Game, actor: Actor, raw: unknown): Game {
       else score.status = 'rejected';
       break;
     }
+    case 'delete_score': {
+      ensure(host, 'forbidden', 'Only the Host can delete a score.');
+      ensure(
+        game.lifecycle === 'active',
+        'game_finished',
+        'Scores can only be deleted from an ongoing game.',
+      );
+      const score = game.scores.find((item) => item.id === command.scoreId);
+      ensure(
+        score?.status === 'confirmed',
+        'not_confirmed',
+        'Only a confirmed score can be deleted.',
+      );
+      const restoreId = score.replacesId;
+      const deletedIds = new Set([score.id]);
+      let added = true;
+      while (added) {
+        added = false;
+        for (const item of game.scores)
+          if (
+            item.status === 'confirmed' &&
+            item.replacesId &&
+            deletedIds.has(item.replacesId) &&
+            !deletedIds.has(item.id)
+          ) {
+            deletedIds.add(item.id);
+            added = true;
+          }
+      }
+      game.scores = game.scores.filter(
+        (item) => item.status === 'pending' || !deletedIds.has(item.id),
+      );
+      const previous = restoreId ? game.scores.find((item) => item.id === restoreId) : undefined;
+      if (previous?.status === 'superseded') previous.status = 'confirmed';
+      break;
+    }
     case 'advance': {
       ensure(!game.paused, 'paused', 'Resume scoring before advancing.');
       const round = currentRound(game);

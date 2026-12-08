@@ -25,6 +25,20 @@ let identityId = '';
 let pollTimer;
 const draftVersions = new WeakMap();
 const submitting = new Set();
+const startupTimeoutMs = 15_000;
+
+function withStartupTimeout(promise) {
+  let timeout;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timeout = setTimeout(
+        () => reject(new Error('This is taking too long. Check your connection and try again.')),
+        startupTimeoutMs,
+      );
+    }),
+  ]).finally(() => clearTimeout(timeout));
+}
 
 function escapeHtml(value) {
   return String(value ?? '').replace(
@@ -349,9 +363,9 @@ async function start() {
   const client = createClient(url, anonKey);
   let {
     data: { session },
-  } = await client.auth.getSession();
+  } = await withStartupTimeout(client.auth.getSession());
   if (!session) {
-    const result = await client.auth.signInAnonymously();
+    const result = await withStartupTimeout(client.auth.signInAnonymously());
     if (result.error) {
       unavailable('Could not start a guest session. Try again later.');
       return;
@@ -363,20 +377,28 @@ async function start() {
   localStorage.setItem('tallywise.browser-device', deviceId);
   api = createParticipantApi(client, deviceId);
   try {
-    state.invitation = await api.resolve(code);
+    state.invitation = await withStartupTimeout(api.resolve(code));
     state.mode = 'invitation';
   } catch (error) {
-    unavailable(error.message);
+    unavailable(error.message || 'Could not check this invitation. Try again later.');
     return;
   }
-  const status = await api.status(code).catch(() => null);
-  if (status?.status === 'joined') {
-    state.game = status.game;
-    state.mode = 'game';
-  } else if (status?.status === 'waiting') state.mode = 'waiting';
-  else if (status?.status === 'rejected') state.mode = 'rejected';
   render();
   pollTimer = setInterval(() => void refreshStatus(), 5000);
+  void api
+    .status(code)
+    .then((status) => {
+      if (state.mode !== 'invitation') return;
+      if (status.status === 'joined') {
+        state.game = status.game;
+        state.mode = 'game';
+      } else if (status.status === 'waiting') state.mode = 'waiting';
+      else if (status.status === 'rejected') state.mode = 'rejected';
+      render();
+    })
+    .catch(() => {});
 }
 
-void start();
+void start().catch((error) => {
+  unavailable(error.message || 'Could not check this invitation. Try again later.');
+});

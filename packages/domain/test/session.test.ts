@@ -393,4 +393,109 @@ describe('GameSession operations', () => {
     expect(game.confirmations).toHaveLength(1);
     expect(calculatedResult(game).winners).toEqual([game.players[1]!.id]);
   });
+
+  it('lets the Host delete a confirmed score and its confirmed correction lineage', () => {
+    let game = createGame(
+      { players: ['Ada', 'Lin'], settings: { scoringMode: 'approval_required' } },
+      host,
+      'delete-score',
+    );
+    const [ada, lin] = game.players;
+    const trackerId = game.settings.primaryTrackerId;
+    game = applyOperation(
+      game,
+      host,
+      op({ type: 'score', subjectId: ada!.id, trackerId, value: 12 }, 'root-score'),
+    );
+    game = applyOperation(
+      game,
+      host,
+      op(
+        {
+          type: 'score',
+          subjectId: ada!.id,
+          trackerId,
+          value: -2,
+          replacesId: 'root-score',
+        },
+        'confirmed-correction',
+      ),
+    );
+    game = applyOperation(
+      game,
+      host,
+      op({ type: 'score', subjectId: lin!.id, trackerId, value: 4 }, 'other-score'),
+    );
+    game = applyOperation(game, host, op({ type: 'share', code: 'ABC234' }, 'share-game'));
+    const guest: Actor = { identityId: 'guest', deviceId: 'guest-phone', epoch: 1 };
+    game = applyOperation(
+      game,
+      guest,
+      op(
+        {
+          type: 'join',
+          code: 'ABC234',
+          name: 'Ada',
+          role: 'player',
+          claimPlayerId: ada!.id,
+        },
+        'guest-join',
+      ),
+    );
+    game = applyOperation(
+      game,
+      guest,
+      op(
+        {
+          type: 'score',
+          subjectId: ada!.id,
+          trackerId,
+          value: 20,
+          replacesId: 'confirmed-correction',
+        },
+        'pending-correction',
+      ),
+    );
+
+    game = applyOperation(
+      game,
+      host,
+      op({ type: 'delete_score', scoreId: 'confirmed-correction' }, 'delete-op'),
+    );
+
+    expect(game.scores.map((score) => [score.id, score.status])).toEqual([
+      ['root-score', 'confirmed'],
+      ['other-score', 'confirmed'],
+      ['pending-correction', 'pending'],
+    ]);
+    expect(leaderboard(game).find((row) => row.subjectId === ada!.id)?.total).toBe(12);
+    expect(leaderboard(game).find((row) => row.subjectId === lin!.id)?.total).toBe(4);
+    expect(
+      applyOperation(game, host, op({ type: 'delete_score', scoreId: 'root-score' }, 'delete-op')),
+    ).toEqual(game);
+    expect(() =>
+      applyOperation(game, guest, op({ type: 'delete_score', scoreId: 'other-score' })),
+    ).toThrow('Only the host can do that.');
+  });
+
+  it('does not allow deleting scores from a Past game', () => {
+    let game = createGame({ players: ['Ada'] }, host, 'delete-past-score');
+    const score = applyOperation(
+      game,
+      host,
+      op(
+        {
+          type: 'score',
+          subjectId: game.players[0]!.id,
+          trackerId: game.settings.primaryTrackerId,
+          value: 3,
+        },
+        'past-score',
+      ),
+    );
+    game = applyOperation(score, host, op({ type: 'confirm' }, 'confirm-game'));
+    expect(() =>
+      applyOperation(game, host, op({ type: 'delete_score', scoreId: 'past-score' })),
+    ).toThrow('Reopen the game before making changes.');
+  });
 });
