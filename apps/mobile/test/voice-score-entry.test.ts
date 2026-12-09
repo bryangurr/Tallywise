@@ -95,6 +95,49 @@ describe('voice score interpretation', () => {
     expect(rows[0]).toMatchObject({ subjectId: 'bryan', value: 3, issue: null });
   });
 
+  it('matches a clear likely spoken-name error to the current roster', () => {
+    const rows = interpretVoiceTranscript('Devon got 3', roster);
+    expect(rows[0]).toMatchObject({
+      spokenName: 'Devon',
+      subjectId: 'devin',
+      value: 3,
+      issue: null,
+    });
+    expect(
+      validateModelRows({ entries: [{ spokenName: 'Devon', value: 3 }] }, roster)[0],
+    ).toMatchObject({ spokenName: 'Devon', subjectId: 'devin', value: 3, issue: null });
+  });
+
+  it('uses a remembered nickname as a fuzzy candidate only for its current subject', () => {
+    expect(
+      validateModelRows(
+        { entries: [{ spokenName: 'Devon', value: 3 }] },
+        [{ id: 'bryan', name: 'Bryan' }],
+        { Devin: 'bryan' },
+      )[0],
+    ).toMatchObject({ subjectId: 'bryan', issue: null });
+    expect(
+      validateModelRows(
+        { entries: [{ spokenName: 'Devon', value: 3 }] },
+        [{ id: 'bryan', name: 'Bryan' }],
+        { Devin: 'removed-subject' },
+      )[0],
+    ).toMatchObject({ subjectId: null, issue: 'unknown_name' });
+  });
+
+  it('leaves likely spoken-name errors unresolved when more than one roster subject fits', () => {
+    const rows = interpretVoiceTranscript('Devon got 3', [
+      ...roster,
+      { id: 'devyn', name: 'Devyn' },
+    ]);
+    expect(rows[0]).toMatchObject({
+      spokenName: 'Devon',
+      subjectId: null,
+      value: 3,
+      issue: 'ambiguous_name',
+    });
+  });
+
   it('applies an explicit correction within the same spoken phrase', () => {
     const rows = interpretVoiceTranscript('Bryan got 5, actually make that 6', roster);
     expect(rows).toHaveLength(1);

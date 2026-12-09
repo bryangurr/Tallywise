@@ -30,7 +30,11 @@ function resolveVoiceName(
   const nameIds = subjects
     .filter((subject) => normalizeVoiceName(subject.name) === key)
     .map(({ id }) => id);
-  const ids = [...new Set([...aliasIds, ...nameIds])];
+  const exactIds = [...new Set([...aliasIds, ...nameIds])];
+  const ids =
+    exactIds.length > 0
+      ? exactIds
+      : [...new Set(fuzzyVoiceNameSubjectIds(key, subjects, nicknames, currentSubjectIds))];
   return {
     subjectId: ids.length === 1 ? ids[0]! : null,
     issue:
@@ -40,6 +44,49 @@ function resolveVoiceName(
           ? ('ambiguous_name' as const)
           : null,
   };
+}
+
+function editDistanceAtMostOne(left: string, right: string) {
+  if (Math.abs(left.length - right.length) > 1) return false;
+  let leftIndex = 0;
+  let rightIndex = 0;
+  let edits = 0;
+  while (leftIndex < left.length && rightIndex < right.length) {
+    if (left[leftIndex] === right[rightIndex]) {
+      leftIndex++;
+      rightIndex++;
+      continue;
+    }
+    if (++edits > 1) return false;
+    if (left.length > right.length) leftIndex++;
+    else if (right.length > left.length) rightIndex++;
+    else {
+      leftIndex++;
+      rightIndex++;
+    }
+  }
+  return edits + Number(leftIndex < left.length || rightIndex < right.length) <= 1;
+}
+
+function fuzzyVoiceNameSubjectIds(
+  key: string,
+  subjects: VoiceSubject[],
+  nicknames: Record<string, string>,
+  currentSubjectIds: Set<string>,
+) {
+  if (key.length < 5) return [];
+  const candidates = [
+    ...subjects.map(({ id, name }) => ({ id, name })),
+    ...Object.entries(nicknames)
+      .filter(([, subjectId]) => currentSubjectIds.has(subjectId))
+      .map(([name, id]) => ({ id, name })),
+  ];
+  return candidates
+    .filter(({ name }) => {
+      const candidate = normalizeVoiceName(name);
+      return candidate.length >= 5 && editDistanceAtMostOne(key, candidate);
+    })
+    .map(({ id }) => id);
 }
 
 function flagRepeatedMentions(rows: VoiceDraftRow[]) {
