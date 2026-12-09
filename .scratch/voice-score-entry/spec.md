@@ -1,6 +1,6 @@
 # Voice score entry
 
-Status: complete
+Status: in progress
 Product scope: Accepted
 
 ## Problem Statement
@@ -20,6 +20,8 @@ Expo Go provides a clearly labeled sample preview that exercises the review inte
 3. As a Host, I want to edit, remove, or select individual rows, so that a partly unclear batch can still be used safely.
 4. As a Host, I want a sample dictation preview in Expo Go, so that I can try the score review experience without installing a native development build.
 5. As a Host, I want host-confirmed nicknames remembered on this phone for this Game session, so that later recordings are easier to match.
+6. As a Host, I want clear speech-to-text name errors matched to the current roster and uncertain matches left for review, so that spoken names such as “Devon” can resolve to a Player named Devin without silently assigning ambiguous names.
+7. As a Host, I want voice capture to stop after a short quiet period, so that I can dictate scores without tapping Stop while still reviewing every proposed change.
 
 ## Implementation Decisions
 
@@ -33,6 +35,8 @@ Expo Go provides a clearly labeled sample preview that exercises the review inte
 - Host-confirmed nickname mappings are device-local metadata scoped to the Game session. They are not synced and are deleted with the local game data.
 - The native inference runtime is included in development and production app builds. Expo Go selects a stub provider: a clearly labeled built-in sample transcript and rows use the same review interface, and closing the preview never writes scores. Real microphone and model inference are unavailable in Expo Go.
 - Voice entry is unavailable on devices below the selected runtime's supported OS minimums (selected: iOS 17 and Android 13) and provides a clear status. Manual scoring remains available.
+- After speech is detected, two seconds without detected speech ends capture; speech resuming during that interval resets the timer. If no speech is detected within ten seconds after the microphone becomes active, capture ends with the existing no-words-recognized message. Manual Stop and Cancel remain available, and capture waits for the final transcript before opening review.
+- The on-device interpreter may map a clear speech-to-text name error to one current Player or Team, using the roster and remembered nicknames as context. If the match is ambiguous or unclear, the row remains unresolved for Host review. The recognized transcript stays visible, and no score is recorded before review.
 
 ## Testing Decisions
 
