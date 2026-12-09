@@ -1404,6 +1404,7 @@ function HistoryGrid({
   const cellStyle = (subjectId: string) => ({
     width: columnWidth(subjectId),
     padding: 10,
+    paddingLeft: subjectId === list[0]?.id ? 16 : 10,
     borderLeftWidth: 1,
     borderColor: colors.line,
     backgroundColor: scoreCardBackground(list.find((item) => item.id === subjectId)?.color),
@@ -1482,7 +1483,7 @@ function HistoryGrid({
             {rounds.length > 0
               ? rounds.map((round) => (
                   <View key={round.number}>
-                    <Text style={[styles.label, { paddingVertical: 12 }]}>
+                    <Text style={[styles.label, { paddingVertical: 12, paddingLeft: 16 }]}>
                       Round {round.number}
                       {round.kind === 'tiebreak' ? ' · Tiebreak' : ''}
                     </Text>
