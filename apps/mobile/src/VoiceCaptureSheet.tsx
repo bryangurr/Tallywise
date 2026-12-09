@@ -3,7 +3,7 @@ import { Platform, ScrollView, Text } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { selectVoiceTranscript, type VoiceSubject } from './voice-score-entry';
-import { VoiceRecorderLifecycle } from './voice-recorder-lifecycle';
+import { VoiceRecorderLifecycle, type VoiceRecorderCapture } from './voice-recorder-lifecycle';
 import { Button, Card, ErrorText, SheetHandle, SheetHeader, styles } from './ui';
 import {
   cancelLocalVoiceModelDownload,
@@ -29,8 +29,11 @@ export function VoiceCaptureSheet({
   onTranscriptRef.current = onTranscript;
   const cancelled = useRef(false);
   const lifecycle = useRef<VoiceRecorderLifecycle | null>(null);
+  const activeCapture = useRef<VoiceRecorderCapture | null>(null);
+  const stoppingCapture = useRef(false);
   const finishTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [recording, setRecording] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [starting, setStarting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -47,29 +50,21 @@ export function VoiceCaptureSheet({
     lifecycle.current = new VoiceRecorderLifecycle({
       stopRecognition: () => speech.current?.ExpoSpeechRecognitionModule.stop(),
       onStopping: () => {
+        stoppingCapture.current = true;
         setRecording(false);
-        setStarting(false);
+        setStopping(true);
         setStatus('Finishing transcription…');
       },
       onTranscript: (recognized) => {
-        setRecording(false);
-        setStarting(false);
-        setStatus('Recording stopped.');
-        clearSubscriptions();
+        finishCaptureUi();
         onTranscriptRef.current(recognized);
       },
       onNoSpeech: () => {
-        setRecording(false);
-        setStarting(false);
-        setStatus('Recording stopped.');
-        clearSubscriptions();
+        finishCaptureUi();
         setError('No words were recognized. Try again or close voice entry.');
       },
       onError: (message) => {
-        setRecording(false);
-        setStarting(false);
-        setStatus('Recording stopped.');
-        clearSubscriptions();
+        finishCaptureUi();
         setError(message || 'Recording stopped. Try again or score manually.');
       },
     });
@@ -99,7 +94,8 @@ export function VoiceCaptureSheet({
   useEffect(
     () => () => {
       cancelled.current = true;
-      lifecycle.current?.cancel();
+      activeCapture.current?.cancel();
+      activeCapture.current = null;
       if (finishTimer.current) clearTimeout(finishTimer.current);
       try {
         speech.current?.ExpoSpeechRecognitionModule.stop();
@@ -115,6 +111,16 @@ export function VoiceCaptureSheet({
   function clearSubscriptions() {
     subscriptions.current.forEach((subscription) => subscription.remove());
     subscriptions.current = [];
+  }
+
+  function finishCaptureUi() {
+    activeCapture.current = null;
+    stoppingCapture.current = false;
+    setRecording(false);
+    setStarting(false);
+    setStopping(false);
+    setStatus('Recording stopped.');
+    clearSubscriptions();
   }
 
   async function loadSpeechModule() {
@@ -242,6 +248,8 @@ export function VoiceCaptureSheet({
   }
 
   async function startRecording() {
+    if (stoppingCapture.current) return;
+    let capture: VoiceRecorderCapture | null = null;
     try {
       const module = await loadSpeechModule();
       if (cancelled.current) return;
@@ -260,33 +268,37 @@ export function VoiceCaptureSheet({
         );
         return;
       }
-      lifecycle.current?.begin();
+      capture = lifecycle.current?.begin() ?? null;
+      if (!capture) return;
+      activeCapture.current = capture;
       setTranscript('');
       setError('');
       subscriptions.current = [
         recognizer.addListener('result', (event) => {
+          if (activeCapture.current !== capture) return;
           const recognized = selectVoiceTranscript(event.results);
           if (!recognized) return;
-          lifecycle.current?.speech(recognized);
+          capture?.speech(recognized);
           setTranscript(recognized);
         }),
         recognizer.addListener('error', (event) => {
-          lifecycle.current?.failed(
-            event.message || 'Recording stopped. Try again or score manually.',
-          );
+          if (activeCapture.current !== capture) return;
+          capture?.failed(event.message || 'Recording stopped. Try again or score manually.');
         }),
         recognizer.addListener('start', () => {
+          if (activeCapture.current !== capture) return;
           setStatus('Speech recognition started. Starting microphone…');
         }),
         recognizer.addListener('audiostart', () => {
+          if (activeCapture.current !== capture) return;
           setStarting(false);
           setRecording(true);
           setStatus(
             'Microphone active. Capture stops after a short pause; you can also stop anytime.',
           );
-          lifecycle.current?.microphoneActive();
+          capture?.microphoneActive();
         }),
-        recognizer.addListener('end', () => lifecycle.current?.ended()),
+        recognizer.addListener('end', () => capture?.ended()),
       ];
       setStarting(true);
       setStatus('Starting microphone…');
@@ -304,8 +316,14 @@ export function VoiceCaptureSheet({
       });
     } catch (error) {
       if (cancelled.current) return;
+      capture?.cancel();
+      if (activeCapture.current === capture) {
+        activeCapture.current = null;
+        stoppingCapture.current = false;
+      }
       clearSubscriptions();
       setStarting(false);
+      setStopping(false);
       setError(
         error instanceof Error
           ? error.message
@@ -315,13 +333,16 @@ export function VoiceCaptureSheet({
   }
 
   function stopRecording() {
-    lifecycle.current?.stopManually();
+    activeCapture.current?.stopManually();
   }
 
   function cancelCapture() {
     cancelled.current = true;
-    lifecycle.current?.cancel();
+    activeCapture.current?.cancel();
+    activeCapture.current = null;
+    stoppingCapture.current = false;
     setStarting(false);
+    setStopping(false);
     if (finishTimer.current) clearTimeout(finishTimer.current);
     finishTimer.current = null;
     clearSubscriptions();
@@ -390,11 +411,18 @@ export function VoiceCaptureSheet({
           <ErrorText error={error || null} />
           <Button
             title={
-              starting ? 'Starting microphone…' : recording ? 'Stop recording' : 'Start recording'
+              starting
+                ? 'Starting microphone…'
+                : stopping
+                  ? 'Finishing transcription…'
+                  : recording
+                    ? 'Stop recording'
+                    : 'Start recording'
             }
             onPress={() => (recording ? stopRecording() : void startRecording())}
             disabled={
               starting ||
+              stopping ||
               loading ||
               modelDownload ||
               needsAndroidModel ||

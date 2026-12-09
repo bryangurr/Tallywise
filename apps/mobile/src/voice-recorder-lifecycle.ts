@@ -6,6 +6,15 @@ type VoiceRecorderLifecycleOptions = {
   onStopping?: () => void;
 };
 
+export type VoiceRecorderCapture = {
+  microphoneActive: () => void;
+  speech: (transcript: string) => void;
+  stopManually: () => void;
+  ended: () => void;
+  failed: (message: string) => void;
+  cancel: () => void;
+};
+
 const QUIET_PERIOD_MS = 2000;
 const NO_SPEECH_PERIOD_MS = 10_000;
 const FINAL_TRANSCRIPT_GRACE_MS = 5000;
@@ -19,10 +28,12 @@ export class VoiceRecorderLifecycle {
   private finished = true;
   private cancelled = false;
   private noSpeechTimedOut = false;
+  private captureId = 0;
 
   constructor(private readonly options: VoiceRecorderLifecycleOptions) {}
 
-  begin() {
+  begin(): VoiceRecorderCapture {
+    const captureId = ++this.captureId;
     this.clearTimer();
     this.latestTranscript = '';
     this.active = false;
@@ -30,6 +41,28 @@ export class VoiceRecorderLifecycle {
     this.finished = false;
     this.cancelled = false;
     this.noSpeechTimedOut = false;
+
+    const isCurrent = () => captureId === this.captureId;
+    return {
+      microphoneActive: () => {
+        if (isCurrent()) this.microphoneActive();
+      },
+      speech: (transcript: string) => {
+        if (isCurrent()) this.speech(transcript);
+      },
+      stopManually: () => {
+        if (isCurrent()) this.stopManually();
+      },
+      ended: () => {
+        if (isCurrent()) this.ended();
+      },
+      failed: (message: string) => {
+        if (isCurrent()) this.failed(message);
+      },
+      cancel: () => {
+        if (isCurrent()) this.cancel();
+      },
+    } satisfies VoiceRecorderCapture;
   }
 
   microphoneActive() {

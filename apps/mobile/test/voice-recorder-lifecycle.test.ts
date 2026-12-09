@@ -59,6 +59,32 @@ describe('voice recorder lifecycle', () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
+  it('ignores an old capture end event after a newer capture begins', () => {
+    vi.useFakeTimers();
+    const onTranscript = vi.fn();
+    const onNoSpeech = vi.fn();
+    const lifecycle = new VoiceRecorderLifecycle({
+      stopRecognition: vi.fn(),
+      onTranscript,
+      onNoSpeech,
+    });
+    const oldCapture = lifecycle.begin();
+    oldCapture.microphoneActive();
+    oldCapture.speech('old words');
+    oldCapture.stopManually();
+
+    const newCapture = lifecycle.begin();
+    newCapture.microphoneActive();
+    newCapture.speech('new words');
+    oldCapture.ended();
+
+    expect(onTranscript).not.toHaveBeenCalled();
+    newCapture.ended();
+    expect(onTranscript).toHaveBeenCalledTimes(1);
+    expect(onTranscript).toHaveBeenCalledWith('new words');
+    expect(onNoSpeech).not.toHaveBeenCalled();
+  });
+
   it('keeps manual stop, cancellation, and duplicate native events safe', () => {
     vi.useFakeTimers();
     const stopRecognition = vi.fn();
