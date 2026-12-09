@@ -25,7 +25,7 @@ import {
 } from './appearance-preference';
 import { setThemeMode } from './theme';
 
-export type AppTab = 'home' | 'presets' | 'join' | 'account';
+export type AppTab = 'home' | 'presets' | 'players' | 'join' | 'account';
 
 type AppStateValue = {
   runtime: Runtime | null;

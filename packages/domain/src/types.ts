@@ -170,6 +170,7 @@ export const commandSchema = z.discriminatedUnion('type', [
     replacesId: id.optional(),
   }),
   z.object({ type: z.literal('review'), scoreId: id, approve: z.boolean() }),
+  z.object({ type: z.literal('delete_score'), scoreId: id }),
   z.object({
     type: z.literal('advance'),
     fillMissing: z.boolean().default(false),

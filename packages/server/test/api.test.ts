@@ -178,6 +178,52 @@ it('removes an ongoing Player through the server and recalculates the remaining 
   expect(leaderboard(updated)).toMatchObject([{ subjectId: lin!.id, total: 5 }]);
 });
 
+it('authorizes Host score deletion and keeps it deleted when the operation is replayed', async () => {
+  const server = new GameServer(repository());
+  const host = { identityId: 'score-delete-host', deviceId: 'phone', epoch: 1 };
+  const guest = { identityId: 'score-delete-guest', deviceId: 'guest-phone', epoch: 1 };
+  const game = await server.publish('delete-score', { players: ['Ada'] }, [], host);
+  const baseRevision = game.revision;
+  const score = {
+    id: 'score-to-delete',
+    at: new Date().toISOString(),
+    offline: false,
+    command: {
+      type: 'score' as const,
+      subjectId: game.players[0]!.id,
+      trackerId: game.settings.primaryTrackerId,
+      value: 8,
+    },
+  };
+  await server.mutate(game.id, score, host);
+  await server.join(game.invitation, 'Guest', 'spectator', guest, 'score-delete-join');
+  await expect(
+    server.mutate(
+      game.id,
+      {
+        id: 'unauthorized-score-delete',
+        at: new Date().toISOString(),
+        command: { type: 'delete_score', scoreId: score.id },
+      },
+      guest,
+    ),
+  ).rejects.toThrow('Only the host can do that.');
+
+  const deletion = {
+    id: 'delete-confirmed-score',
+    at: new Date().toISOString(),
+    offline: false,
+    command: { type: 'delete_score' as const, scoreId: score.id },
+  };
+  const deleted = await server.mutate(game.id, deletion, host);
+  expect(leaderboard(deleted)[0]?.total).toBe(0);
+  const replayed = await server.mutate(game.id, deletion, host);
+  expect(replayed.scores).toEqual([]);
+  const synced = await server.sync(game.id, baseRevision, [score, deletion], host);
+  expect(synced.game.scores).toEqual([]);
+  expect((await server.fetch(game.id, host)).scores).toEqual([]);
+});
+
 it('accepts online player scores while the host is offline, freezes conflicts, and resolves exactly once', async () => {
   const server = new GameServer(repository());
   const host = { identityId: 'host', deviceId: 'phone', epoch: 1 };

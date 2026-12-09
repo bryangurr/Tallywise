@@ -16,6 +16,7 @@ const tabs = [
     android: 'sports_esports',
   },
   { name: 'presets', label: 'Presets', ios: 'bookmark', android: 'bookmarks' },
+  { name: 'players', label: 'Players', ios: 'person.2', android: 'group' },
   {
     name: 'join',
     label: 'Join',

@@ -958,11 +958,31 @@ export function GameScreen({
               (mayScore(scoreDetail.subjectId) &&
                 scoreDetail.actorId === runtime.sessions.actor.identityId))
           }
+          canDelete={host && game.lifecycle === 'active' && scoreDetail.status === 'confirmed'}
           onClose={() => setScoreDetail(null)}
           onEdit={() => {
             setEditing({ subjectId: scoreDetail.subjectId, score: scoreDetail });
             setScoreDetail(null);
           }}
+          onDelete={() =>
+            Alert.alert(
+              'Delete score?',
+              'This Score change and its corrections will be permanently deleted and cannot be restored.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Delete score',
+                  style: 'destructive',
+                  onPress: () => {
+                    void run(async () => {
+                      await dispatch({ type: 'delete_score', scoreId: scoreDetail.id });
+                      setScoreDetail(null);
+                    });
+                  },
+                },
+              ],
+            )
+          }
         />
       )}
       {finishOpen && (
@@ -1385,14 +1405,18 @@ function ScoreDetailSheet({
   game,
   score,
   canEdit,
+  canDelete,
   onClose,
   onEdit,
+  onDelete,
 }: {
   game: Game;
   score: Score;
   canEdit: boolean;
+  canDelete: boolean;
   onClose: () => void;
   onEdit: () => void;
+  onDelete: () => void;
 }) {
   const original = game.scores.find((item) => item.id === score.replacesId);
   return (
@@ -1421,6 +1445,7 @@ function ScoreDetailSheet({
               {new Date(score.at).toLocaleString()}
             </Text>
             {canEdit && <Button title="Correct score" secondary onPress={onEdit} />}
+            {canDelete && <Button title="Delete score" danger onPress={onDelete} />}
           </ScrollView>
         </SafeAreaView>
       </View>
@@ -1453,18 +1478,22 @@ function HistoryGrid({
     const subject = list.find((item) => item.id === subjectId)!;
     const total = history.totals[subjectId] ?? tracker?.startingValue ?? 0;
     const values = history.groups.flatMap((group) =>
-      (group.columns[subjectId] ?? []).flatMap((entry) => [entry.change, entry.total]),
+      (group.columns[subjectId] ?? []).flatMap((entry) => [
+        `${entry.change >= 0 ? '+' : ''}${entry.change}`,
+        `=${entry.total}`,
+      ]),
     );
     const widest = Math.max(
       subject.name.length,
-      String(total).length,
-      ...values.map((value) => String(value).length),
+      `=${total}`.length,
+      ...values.map((value) => value.length),
     );
-    return Math.max(56, widest * 9 + 20);
+    return Math.max(64, widest * 10 + 28);
   };
   const cellStyle = (subjectId: string) => ({
     width: columnWidth(subjectId),
     padding: 10,
+    paddingLeft: subjectId === list[0]?.id ? 16 : 10,
     borderLeftWidth: 1,
     borderColor: colors.line,
     backgroundColor: scoreCardBackground(list.find((item) => item.id === subjectId)?.color),
@@ -1496,7 +1525,16 @@ function HistoryGrid({
       </View>
     ));
   return (
-    <Card style={{ paddingHorizontal: 12 }}>
+    <View
+      style={{
+        marginHorizontal: -22,
+        paddingVertical: 12,
+        borderTopWidth: 1,
+        borderBottomWidth: 1,
+        borderColor: colors.line,
+        backgroundColor: colors.white,
+      }}
+    >
       <ScrollView
         ref={headerScroll}
         horizontal
@@ -1507,7 +1545,6 @@ function HistoryGrid({
           {list.map((subject) => (
             <Text
               key={subject.id}
-              numberOfLines={1}
               style={[
                 styles.label,
                 cellStyle(subject.id),
@@ -1535,7 +1572,7 @@ function HistoryGrid({
             {rounds.length > 0
               ? rounds.map((round) => (
                   <View key={round.number}>
-                    <Text style={[styles.label, { paddingVertical: 12 }]}>
+                    <Text style={[styles.label, { paddingVertical: 12, paddingLeft: 16 }]}>
                       Round {round.number}
                       {round.kind === 'tiebreak' ? ' · Tiebreak' : ''}
                     </Text>
@@ -1623,7 +1660,7 @@ function HistoryGrid({
             />
           ) : null;
         })}
-    </Card>
+    </View>
   );
 }
 

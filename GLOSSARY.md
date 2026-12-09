@@ -156,6 +156,10 @@ An extra round the host starts after a tie, with either every active player or t
 A change to an already recorded score that preserves the original entry in score history.
 _Avoid_: late score
 
+**Score deletion**:
+A Host-confirmed removal of a confirmed Score change and its derived corrections from one Ongoing game; affected totals and results are recalculated.
+_Avoid_: score correction
+
 ## Game results
 
 **Calculated result**:

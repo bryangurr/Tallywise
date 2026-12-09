@@ -17,6 +17,7 @@ import { GamePreview } from './GamePreview';
 import { JoinScreen } from './JoinScreen';
 import { AccountScreen } from './AccountScreen';
 import { PresetLibrary } from './PresetLibrary';
+import { PlayersScreen } from './PlayersScreen';
 
 export default function App({
   tab,
@@ -161,6 +162,8 @@ export default function App({
               setSetup(true);
             }}
           />
+        ) : tab === 'players' ? (
+          <PlayersScreen runtime={runtime} />
         ) : (
           <Library runtime={runtime} online={online} onStart={startGame} onOpen={setGameId} />
         )}

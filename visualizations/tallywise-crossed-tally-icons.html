@@ -1,0 +1,181 @@
+<section id="tallywise-crossed-tally-icons" aria-label="Tallywise crossed tally app icon concepts">
+  <style>
+    #tallywise-crossed-tally-icons {
+      --icon-tile: #203b35;
+      --icon-mint: #d9f5eb;
+      --icon-yellow: #ffca3a;
+      --piece-mint-edge: #92c6b3;
+      --piece-yellow-edge: #c88825;
+      --space: var(--font-size-base, 14px);
+      color: var(--foreground);
+    }
+
+    #tallywise-crossed-tally-icons .icon-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: clamp(6px, 2.6vw, 24px);
+      text-align: center;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    #tallywise-crossed-tally-icons .size-label {
+      display: block;
+      margin-block: 0 var(--space);
+      font-weight: 500;
+    }
+
+    #tallywise-crossed-tally-icons .app-icon {
+      display: block;
+      width: min(100%, 156px);
+      height: auto;
+      margin-inline: auto;
+      border-radius: 23%;
+      background: var(--icon-tile);
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--border, #808080) 55%, transparent);
+    }
+
+    #tallywise-crossed-tally-icons .concept-name {
+      display: block;
+      margin-block-start: calc(var(--space) * .75);
+      font-weight: 500;
+      hyphens: manual;
+    }
+
+    #tallywise-crossed-tally-icons .small-preview {
+      margin-block-start: calc(var(--space) * 1.5);
+      padding-block-start: var(--space);
+      border-block-start: 1px solid var(--border);
+    }
+
+    #tallywise-crossed-tally-icons .small-preview .app-icon {
+      width: min(100%, 60px);
+    }
+  </style>
+
+  <h3 class="size-label">Icon detail</h3>
+  <ul class="icon-row" role="list">
+    <li>
+      <canvas class="app-icon" width="512" height="512" data-icon="bold" role="img" aria-label="Four rounded mint strokes crossed by a straight yellow slash on deep teal"></canvas>
+      <span class="concept-name">Bold slash</span>
+    </li>
+    <li>
+      <canvas class="app-icon" width="512" height="512" data-icon="cutout" role="img" aria-label="Four broad mint strokes broken by a diagonal gap that shows the deep teal background"></canvas>
+      <span class="concept-name">Cutout slash</span>
+    </li>
+    <li>
+      <canvas class="app-icon" width="512" height="512" data-icon="handwritten" role="img" aria-label="Four slightly uneven mint pen strokes crossed by a curved yellow slash on deep teal"></canvas>
+      <span class="concept-name">Handwritten tally</span>
+    </li>
+    <li>
+      <canvas class="app-icon" width="512" height="512" data-icon="pieces" role="img" aria-label="Four mint game sticks crossed by a yellow game stick, each with a shaded edge, on deep teal"></canvas>
+      <span class="concept-name">Game-piece tally</span>
+    </li>
+  </ul>
+
+  <div class="small-preview">
+    <h3 class="size-label">Home screen size</h3>
+    <ul class="icon-row" role="list">
+      <li><canvas class="app-icon" width="512" height="512" data-icon="bold" role="img" aria-label="Bold slash at home screen size"></canvas></li>
+      <li><canvas class="app-icon" width="512" height="512" data-icon="cutout" role="img" aria-label="Cutout slash at home screen size"></canvas></li>
+      <li><canvas class="app-icon" width="512" height="512" data-icon="handwritten" role="img" aria-label="Handwritten tally at home screen size"></canvas></li>
+      <li><canvas class="app-icon" width="512" height="512" data-icon="pieces" role="img" aria-label="Game-piece tally at home screen size"></canvas></li>
+    </ul>
+  </div>
+
+  <script>
+    (() => {
+      const root = document.getElementById('tallywise-crossed-tally-icons');
+      const styles = getComputedStyle(root);
+      const color = (name) => styles.getPropertyValue(name).trim();
+      const tile = color('--icon-tile');
+      const mint = color('--icon-mint');
+      const yellow = color('--icon-yellow');
+      const mintEdge = color('--piece-mint-edge');
+      const yellowEdge = color('--piece-yellow-edge');
+      const uprightPositions = [38, 55.33, 72.67, 90];
+
+      function line(ctx, startX, startY, endX, endY, width, fill) {
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(endX, endY);
+        ctx.lineCap = 'round';
+        ctx.lineWidth = width;
+        ctx.strokeStyle = fill;
+        ctx.stroke();
+      }
+
+      function bold(ctx) {
+        for (const x of uprightPositions) line(ctx, x, 37, x, 91, 10.5, mint);
+        line(ctx, 27, 83, 101, 45, 12.5, yellow);
+      }
+
+      function cutout(ctx) {
+        for (const x of uprightPositions) line(ctx, x, 36, x, 92, 12, mint);
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-out';
+        line(ctx, 23, 86, 105, 42, 8.5, tile);
+        ctx.restore();
+      }
+
+      function handwritten(ctx) {
+        const uprights = [
+          { start: [38, 39], curve: [36, 50, 36, 76, 36, 90], width: 9.5 },
+          { start: [55, 34], curve: [54, 53, 54, 74, 55, 93], width: 10.3 },
+          { start: [72, 38], curve: [71, 53, 73, 72, 71, 89], width: 8.7 },
+          { start: [92, 36], curve: [89, 53, 90, 78, 88, 92], width: 10.6 },
+        ];
+        ctx.strokeStyle = mint;
+        ctx.lineCap = 'round';
+        for (const { start, curve, width } of uprights) {
+          ctx.beginPath();
+          ctx.moveTo(...start);
+          ctx.bezierCurveTo(...curve);
+          ctx.lineWidth = width;
+          ctx.stroke();
+        }
+
+        ctx.beginPath();
+        ctx.moveTo(24, 82);
+        ctx.bezierCurveTo(44, 64, 69, 52, 100, 44);
+        ctx.bezierCurveTo(105, 42.7, 108, 44, 106, 47);
+        ctx.bezierCurveTo(76, 58.5, 51, 75, 30, 89);
+        ctx.bezierCurveTo(25, 92.2, 20, 87.5, 24, 82);
+        ctx.fillStyle = yellow;
+        ctx.fill();
+      }
+
+      function roundedFill(ctx, x, y, width, height, radius, fill) {
+        ctx.beginPath();
+        ctx.roundRect(x, y, width, height, radius);
+        ctx.fillStyle = fill;
+        ctx.fill();
+      }
+
+      function pieces(ctx) {
+        for (const x of uprightPositions) {
+          roundedFill(ctx, x - 7, 39, 14, 51, 3.5, mintEdge);
+          roundedFill(ctx, x - 7, 38, 11.7, 49, 3.5, mint);
+        }
+
+        ctx.save();
+        ctx.translate(64, 64);
+        ctx.rotate(-Math.PI / 6.6);
+        roundedFill(ctx, -42, -7, 84, 15.5, 4.2, yellowEdge);
+        roundedFill(ctx, -42, -8.5, 84, 13.5, 4.2, yellow);
+        ctx.restore();
+      }
+
+      const draw = { bold, cutout, handwritten, pieces };
+      for (const canvas of root.querySelectorAll('canvas[data-icon]')) {
+        const ctx = canvas.getContext('2d');
+        ctx.scale(canvas.width / 128, canvas.height / 128);
+        draw[canvas.dataset.icon](ctx);
+        ctx.globalCompositeOperation = 'destination-over';
+        ctx.fillStyle = tile;
+        ctx.fillRect(0, 0, 128, 128);
+      }
+    })();
+  </script>
+</section>
