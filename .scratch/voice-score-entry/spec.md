@@ -1,6 +1,6 @@
 # Voice score entry
 
-Status: in progress
+Status: complete
 Product scope: Accepted
 
 ## Problem Statement
